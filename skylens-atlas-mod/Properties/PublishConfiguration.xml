@@ -38,6 +38,12 @@
 - Requires **Carto** (separate mod, not bundled).
   </LongDescription>
   <Thumbnail Value="Properties/Thumbnail.png" />
+  <Screenshot Value="Properties/Screenshots/01-3d-terrain-buildings.jpg" />
+  <Screenshot Value="Properties/Screenshots/02-map-overview.jpg" />
+  <Screenshot Value="Properties/Screenshots/03-transit-lines.jpg" />
+  <Screenshot Value="Properties/Screenshots/04-city-statistics.jpg" />
+  <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
+  <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
   <ModVersion Value="0.1.3" />
   <ChangeLog>

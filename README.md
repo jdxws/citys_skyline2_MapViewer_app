@@ -63,31 +63,17 @@
 
 ## 界面预览
 
-<!--
-把截图放入 docs/screenshots/ 后，删除这段注释并替换为实际图片。
-建议文件：
-  docs/screenshots/map-overview.png
-  docs/screenshots/building-details.png
-  docs/screenshots/city-statistics.png
-  docs/screenshots/navigation.png
-  docs/screenshots/android.png
-
-| Windows 地图总览 | 建筑与道路详情 |
+| 3D 地形与建筑实测高度 | 2D 全城地图总览 |
 | --- | --- |
-| ![Windows 地图总览](docs/screenshots/map-overview.png) | ![建筑与道路详情](docs/screenshots/building-details.png) |
+| ![3D 地形与建筑实测高度](skylens-atlas-mod/Properties/Screenshots/01-3d-terrain-buildings.jpg) | ![2D 全城地图总览](skylens-atlas-mod/Properties/Screenshots/02-map-overview.jpg) |
 
-| 城市统计 | 路线导航 |
+| 公共交通线路图层 | 城市统计看板 |
 | --- | --- |
-| ![城市统计](docs/screenshots/city-statistics.png) | ![路线导航](docs/screenshots/navigation.png) |
+| ![公共交通线路图层](skylens-atlas-mod/Properties/Screenshots/03-transit-lines.jpg) | ![城市统计看板](skylens-atlas-mod/Properties/Screenshots/04-city-statistics.jpg) |
 
-| Android 客户端 |
-| --- |
-| ![Android 客户端](docs/screenshots/android.png) |
--->
-
-截图与演示视频将在录制后补充。
-
-<!-- 视频发布后，在这里加入实际地址：[观看完整演示](实际视频页面地址)。 -->
+| 驾车路线规划（拥堵与禁转感知） | 公共交通换乘导航 |
+| --- | --- |
+| ![驾车路线规划](skylens-atlas-mod/Properties/Screenshots/05-driving-routing.jpg) | ![公共交通换乘导航](skylens-atlas-mod/Properties/Screenshots/06-transit-routing.jpg) |
 
 ## 下载与安装
 

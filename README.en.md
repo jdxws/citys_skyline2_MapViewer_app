@@ -59,9 +59,19 @@ The local map server launched by the upstream game mod depends on the game and m
 - **Map image export:** export square PNG maps on both clients, with controls for resolution, extent, layers, labels, legends, and individual transit lines.
 - **Subway diagram export:** choose lines, station labels, legends, and layout quality, then save a square PNG or SVG diagram.
 
-## Screenshots and video
+## Screenshots
 
-Screenshots and a demonstration video will be added after recording.
+| 3D Terrain & Measured Building Heights | 2D City Map Overview |
+| --- | --- |
+| ![3D Terrain & Measured Building Heights](skylens-atlas-mod/Properties/Screenshots/01-3d-terrain-buildings.jpg) | ![2D City Map Overview](skylens-atlas-mod/Properties/Screenshots/02-map-overview.jpg) |
+
+| Public Transit Layers | City Statistics Dashboard |
+| --- | --- |
+| ![Public Transit Layers](skylens-atlas-mod/Properties/Screenshots/03-transit-lines.jpg) | ![City Statistics Dashboard](skylens-atlas-mod/Properties/Screenshots/04-city-statistics.jpg) |
+
+| Driving Route Planning (Turn & Congestion Aware) | Public Transit Transfer Routing |
+| --- | --- |
+| ![Driving Route Planning](skylens-atlas-mod/Properties/Screenshots/05-driving-routing.jpg) | ![Public Transit Transfer Routing](skylens-atlas-mod/Properties/Screenshots/06-transit-routing.jpg) |
 
 ## Download and installation
 
