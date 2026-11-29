@@ -35,6 +35,7 @@ export function exportStyle(original, { groups, routeKeys, perspective = false }
     delete style.light
   }
   style.layers = style.layers.filter(layer => {
+    if (layer.type === 'custom') return false
     if (layer.type === 'background') return true
     if (layer.id === 'skylens-3d-buildings' && !perspective) return false
     const group = layerGroup(layer)
@@ -52,6 +53,21 @@ export function exportStyle(original, { groups, routeKeys, perspective = false }
         if (!enabled.has('labels')) delete layer.layout['text-field']
         if (!enabled.has(owner)) delete layer.layout['icon-image']
       } else if (!group || !enabled.has(group)) return false
+    }
+    if (!perspective) {
+      if (layer.paint) {
+        if (/^road-elevated\d*-(casing|line)$/.test(layer.id) && layer.paint['line-opacity'] === 0) {
+          layer.paint = { ...layer.paint }
+          delete layer.paint['line-opacity']
+        }
+        if (/^road-direction-arrows-[123]$/.test(layer.id) && layer.paint['icon-opacity'] === 0) {
+          layer.paint = { ...layer.paint }
+          delete layer.paint['icon-opacity']
+        }
+      }
+      if (layer.id === 'network-boundary-fill' && Array.isArray(layer.filter) && JSON.stringify(layer.filter).includes('"Elevated"')) {
+        delete layer.filter
+      }
     }
     layer.layout = { ...layer.layout, visibility: 'visible' }
     return true

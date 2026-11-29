@@ -83,10 +83,10 @@
 
 | 平台 | 安装包 | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Setup.exe) | v0.1.3 安装向导版，可选择安装目录 |
-| Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Portable.exe) | v0.1.3 免安装版，双击启动 |
-| Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS-Android-0.1.3.apk) | v0.1.3，同步 3D 地图、拥堵/禁转导航与界面改版 |
-| CS2 配套模组 | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.3（需依赖 Carto #87428） |
+| Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS.Desktop-0.1.4-Setup.exe) | v0.1.4 安装向导版，可选择安装目录 |
+| Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS.Desktop-0.1.4-Portable.exe) | v0.1.4 免安装版，双击启动 |
+| Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS-Android-0.1.4.apk) | v0.1.4，新增 3D 道路/高精度 3D 桥梁与 75° 俯仰控制 |
+| CS2 配套模组 | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.4（需依赖 Carto #87428） |
 
 ### Windows
 
@@ -104,9 +104,9 @@
 
 最低支持 Android 8.0（API 26）。同签名版本可覆盖安装；升级前请保留原始快照 ZIP，卸载应用会清除应用内地图库。
 
-**Android v0.1.3 更新：** 同步 3D 地形与建筑实测高度、按方向真实交通拥堵与路口转向限制导航（配合 **SKYLENS Atlas** 导出快照）及界面改版，同时保留底部面板布局及向上展开、向下收起的手势操作。v0.1.3 与 v0.1.1 / v0.1.2 签名一致（`versionCode 9`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
+**Android v0.1.4 更新：** 新增 3D 高架道路、跨河大桥与高架轨交立体渲染（同时支持普通道路与高精度道路 3D 桥面），新增指南针回正与最高 `75°` 3D 俯仰角调节控件，并保留底部面板布局与手势操作。v0.1.4 与 v0.1.1 – v0.1.3 签名一致（`versionCode 10`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
 
-**旧版升级提示：** v0.1.1 – v0.1.3 与 v0.1.0 使用的签名证书不同，无法直接覆盖安装 v0.1.0。请先备份原始快照 ZIP 及需要保留的地图数据，再卸载旧版并安装新版，最后重新导入快照；卸载会清除应用内地图库。
+**旧版升级提示：** v0.1.1 – v0.1.4 与 v0.1.0 使用的签名证书不同，无法直接覆盖安装 v0.1.0。请先备份原始快照 ZIP 及需要保留的地图数据，再卸载旧版并安装新版，最后重新导入快照；卸载会清除应用内地图库。
 
 ## 准备城市数据
 
@@ -168,7 +168,8 @@ water-mask.png
 
 ## 地图操作
 
-- 拖动地图可平移，滚轮或双指手势可缩放。
+- 拖动地图可平移，滚轮或双指手势可缩放；电脑端支持 **`W/A/S/D`**（及方向键）平滑平移、**`Q/E`** 点按/长按旋转视角、**`Shift`** 加速，以及鼠标**右键/中键拖动**旋转与调节 3D 俯仰角。
+- 右下角提供**指南针**（点击回正北方、拖动旋转）以及 3D 模式下的**俯仰角调节控件**（支持 `R/F`、`PageUp/PageDown`、点击/长按按钮或上下拖动角度条，范围 `0°–75°`）。
 - 点击建筑、公共交通站点或道路中心线可查看属性。
 - 左侧或侧栏中的“图层”用于控制各类地图要素。
 - “公共交通”可以筛选不同交通方式和线路；选中线路后，地图会突出显示对应路线和站点。
@@ -188,7 +189,7 @@ water-mask.png
 
 ## 3D 地图与 GDP
 
-带 `Elevation.tif` 或 `Building_Heights.json` 的增强快照打开后，右下角会出现「3D 地图」。切换时镜头平滑倾斜或回到俯视，系统开启减少动态效果时会直接切换。地图按导出的地面高程渲染地形，把匹配明确的建筑轮廓按测得的模型高度拉成立体楼块，并沿用 2D 地图的建筑分类配色。大型场站等轮廓可能覆盖整个用地。
+带 `Elevation.tif` 或 `Building_Heights.json` 的增强快照打开后，右下角会出现「3D 地图」。切换时镜头平滑倾斜或回到俯视，系统开启减少动态效果时会直接切换。地图按导出的地面高程渲染地形，把匹配明确的建筑轮廓按测得的模型高度拉成立体楼块并沿用 2D 分类配色；同时利用路网 3D 高程与路宽，将高架高速、立交匝道、跨河大桥、高架铁路/地铁与过街天桥渲染为带护栏、箱梁与落地桥墩的 3D 立体桥面（完整兼容普通道路与**高精度道路** 3D 多边形桥面，以及 3D 视角 PNG 导出）。大型场站等轮廓可能覆盖整个用地。
 
 带高程文件的快照可在 2D 和 3D 地图上单独开关「地形」图层。图层随缩放绘制高程设色、山体阴影与等高线，近景线距为 25 米，远景为 100 米。开启地形后，「导出图片」可将它选入 PNG，也可以保留当前 3D 视角。
 
@@ -260,8 +261,8 @@ npm run dist
 生成 Windows 安装程序和便携版 EXE，预期产物为：
 
 ```text
-release/SKYLENS Desktop-0.1.3-Setup.exe
-release/SKYLENS Desktop-0.1.3-Portable.exe
+release/SKYLENS Desktop-0.1.4-Setup.exe
+release/SKYLENS Desktop-0.1.4-Portable.exe
 ```
 
 安装程序已配置为带向导、允许选择安装目录、默认按当前用户安装。首次构建需要联网获取 npm 依赖、Electron 和 NSIS 工具。详细说明见[安装包制作指南](docs/发布与Windows安装包.md)。构建成功后仍需实际检查安装、运行与卸载流程。

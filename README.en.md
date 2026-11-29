@@ -79,10 +79,10 @@ Download packages from **[Releases](https://github.com/jdxws/citys_skyline2_MapV
 
 | Platform | Download | Description |
 | --- | --- | --- |
-| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Setup.exe) | v0.1.3 installation wizard with a choice of installation directory |
-| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Portable.exe) | v0.1.3 portable executable; launch directly |
-| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS-Android-0.1.3.apk) | v0.1.3; 3D maps, congestion/turn-aware routing, and UI refresh |
-| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.3 (requires Carto #87428) |
+| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS.Desktop-0.1.4-Setup.exe) | v0.1.4 installation wizard with a choice of installation directory |
+| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS.Desktop-0.1.4-Portable.exe) | v0.1.4 portable executable; launch directly |
+| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS-Android-0.1.4.apk) | v0.1.4; 3D elevated & high-detail roads, compass & 75° pitch HUD |
+| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.4 (requires Carto #87428) |
 
 ### Windows
 
@@ -100,9 +100,9 @@ Supports 64-bit Windows 10/11. Release packages include Electron and the files n
 
 Requires Android 8.0 (API 26) or later. Builds with the same signing certificate can update in place. Keep your original snapshot ZIPs before upgrading; uninstalling clears the application's map library.
 
-**Android v0.1.3 update:** brings 3D terrain and measured building heights, real per-direction traffic congestion and intersection turn-restriction routing (with **SKYLENS Atlas** snapshots), and the refreshed UI while keeping the bottom panel and expand/collapse gestures. v0.1.3 uses the same signing certificate as v0.1.1 and v0.1.2 (`versionCode 9`) and can update them in place. Android device verification has not been performed for this release.
+**Android v0.1.4 update:** adds true 3D rendering for elevated highways, river bridges, and rail viaducts (supporting both standard roads and High-Detail Roads), plus a compass reset button and up to `75°` 3D pitch controls while keeping the bottom panel layout and gestures. v0.1.4 uses the same signing certificate as v0.1.1 – v0.1.3 (`versionCode 10`) and can update them in place. Android device verification has not been performed for this release.
 
-**Older-version upgrade notice:** v0.1.1 – v0.1.3 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
+**Older-version upgrade notice:** v0.1.1 – v0.1.4 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
 
 ## Prepare city data
 
@@ -164,7 +164,8 @@ When present, `Network_Boundary.json` is retained for the optional detailed-road
 
 ## Map controls
 
-- Drag to pan; use the mouse wheel or pinch gestures to zoom.
+- Drag to pan; use the mouse wheel or pinch gestures to zoom. On desktop, use **`W/A/S/D`** (or arrow keys) to pan smoothly, **`Q/E`** to tap-rotate or continuously rotate in both 2D and 3D, **`Shift`** to boost speed, and **right-click or middle-click drag** to rotate and adjust 3D pitch.
+- Use the bottom-right **Compass** (click to reset North, drag to rotate) and **3D Pitch controls** (`R/F`, `PageUp/PageDown`, button click/hold, or drag the pitch readout from `0°` to `75°`).
 - Click buildings, transit stops, or road centerlines to inspect their properties.
 - Use the sidebar's layer controls to show or hide map elements.
 - Use the transit controls to filter transport modes and lines. Selecting a line highlights its route and stops.
@@ -184,7 +185,7 @@ Click the image export button in the lower-right corner of the map, choose an ex
 
 ## 3D maps and GDP
 
-Enhanced snapshots with `Elevation.tif` or `Building_Heights.json` show a **3D map** button. The camera eases between the two views and switches immediately when reduced motion is enabled. Terrain follows the exported elevation model. Matched footprints are extruded using measured building heights and retain the same building category colors as the 2D map. Large sites such as airports may use the outline of the entire site.
+Enhanced snapshots with `Elevation.tif` or `Building_Heights.json` show a **3D map** button. The camera eases between the two views and switches immediately when reduced motion is enabled. Terrain follows the exported elevation model, matched footprints are extruded using measured building heights in the 2D category palette, and elevated highways, interchanges, river bridges, rail/subway viaducts, and pedestrian overpasses render in true 3D with barriers, box-girders, and bridge piers — supporting both standard roads and **High-Detail Roads** (`Network_Boundary` 3D polygons) as well as 3D PNG exports. Large sites such as airports may use the outline of the entire site.
 
 For snapshots with elevation data, the independent **Terrain** layer shows elevation colors, shaded relief, and contour lines at 25 m intervals, or 100 m when zoomed out. Enable the layer to include it in an image export. The export dialog also supports saving the current 3D view as a PNG.
 
@@ -247,12 +248,12 @@ Build the installer and portable executable:
 npm run dist
 ```
 
-Expected outputs for version 0.1.3:
+Expected outputs for version 0.1.4:
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.1.3-Setup.exe
-  SKYLENS Desktop-0.1.3-Portable.exe
+  SKYLENS Desktop-0.1.4-Setup.exe
+  SKYLENS Desktop-0.1.4-Portable.exe
 ```
 
 The installer uses a wizard, allows changing the installation directory, and defaults to installing for the current user. The first build needs an internet connection to download npm dependencies, Electron, and NSIS tools. A successful build should still be followed by installation, launch, and uninstall checks. Additional packaging instructions are available in the [Chinese publishing guide](docs/发布与Windows安装包.md).

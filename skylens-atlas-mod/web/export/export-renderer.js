@@ -34,7 +34,8 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
   if (signal?.aborted) throw abortError()
   await waitForMapStyle(live, signal, progress)
   const { root } = await snapshotSession()
-  const style = exportStyle(live.getStyle(), options, root)
+  const rawStyle = window.skylens3DRoads?.readStyleSafely ? window.skylens3DRoads.readStyleSafely(live) : live.getStyle()
+  const style = exportStyle(rawStyle, options, root)
   if (options.routeKeys.length) {
     // Read selected routes directly: transport layers may not yet have been opened in the viewer.
     const routes = await readSnapshot(root, 'GeoJSON/Route_Centerline.json', signal)
@@ -77,6 +78,19 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
       map.once('error', event => finish(new Error(`导出图层加载失败：${event.error?.message ?? '未知错误'}`)))
       map.once('load', async () => {
         try {
+          if (options.perspective && window.skylens3DRoads?.isActive?.()) {
+            const enabledGroups = new Set(options.groups)
+            if (enabledGroups.has('roads') || enabledGroups.has('tracks') || enabledGroups.has('pathways')) {
+              const roadLayer = window.skylens3DRoads.createLayer({
+                id: 'skylens-3d-roads',
+                visibilityCheck: group => enabledGroups.has(group),
+              })
+              if (roadLayer) {
+                const firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id
+                map.addLayer(roadLayer, firstSymbol)
+              }
+            }
+          }
           let bounds = live.getBounds()
           if (options.extent === 'city') {
             const manifest = await readSnapshot(root, 'manifest.json', signal)

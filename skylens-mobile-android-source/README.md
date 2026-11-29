@@ -6,7 +6,7 @@
 
 纯原生 Java + WebView，**没有任何第三方依赖**，只使用 Android 系统自带的 API。
 
-v0.1.3 同步了 3D 地形与建筑实测高度、按方向真实拥堵与路口转向限制导航（配合 `SKYLENS Atlas` 导出快照）及界面改版，同时保留底部面板布局。与 v0.1.1 / v0.1.2 签名一致（`versionCode 9`），可直接覆盖安装。尚未进行安卓真机验证。
+v0.1.4 新增 3D 高架道路/跨河桥梁/高架轨交立体渲染（同时兼容普通道路与高精度道路）、指南针复位与最高 75° 3D 俯仰角调节控件，并保留移动端底部面板布局。与 v0.1.1 – v0.1.3 签名一致（`versionCode 10`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
 
 ## 一、构建并安装
 
@@ -25,7 +25,7 @@ v0.1.3 同步了 3D 地形与建筑实测高度、按方向真实拥堵与路口
 ```
 产物：`app/build/outputs/apk/debug/app-debug.apk`
 
-导出测试版产物在 `app/build/outputs/apk/exportPreview/app-exportPreview.apk`，包名为 `io.github.skylens.mobile.exportpreview`，有独立地图库，需重新导入地图，不会覆盖旧版。版本号为 `0.1.3-export-preview`。
+导出测试版产物在 `app/build/outputs/apk/exportPreview/app-exportPreview.apk`，包名为 `io.github.skylens.mobile.exportpreview`，有独立地图库，需重新导入地图，不会覆盖旧版。版本号为 `0.1.4-export-preview`。
 
 构建时优先使用本地 `.signing/debug.keystore`（不提交到 Git）。请保留此文件，以便以后用同一签名覆盖更新；没有此文件时使用 Android 默认的调试签名配置。签名与已安装旧版不一致时，原包名 APK 不能直接覆盖安装，可先使用并行测试版。
 

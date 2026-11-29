@@ -90,8 +90,108 @@
 
 .sk-terrain-trigger[hidden],
 .sk-terrain-legend[hidden],
-.sk-3d-status[hidden] {
+.sk-3d-status[hidden],
+.sk-pitch-group[hidden] {
   display: none !important;
+}
+
+/* ------------------------------------------------------------ Camera HUD (Compass & 3D Pitch) */
+
+.sk-camera-hud {
+  position: fixed;
+  right: 26px;
+  bottom: 106px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sk-pitch-group,
+.sk-compass-btn {
+  border: 1px solid rgba(191, 206, 197, .88);
+  border-radius: 13px;
+  background: rgba(255, 253, 249, .92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 22px rgba(23, 52, 40, .14), 0 1px 2px rgba(23, 52, 40, .06);
+}
+
+.sk-pitch-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 36px;
+  overflow: hidden;
+}
+
+.sk-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: #214537;
+  cursor: pointer;
+  padding: 0;
+  transition: background .14s ease, color .14s ease;
+}
+
+.sk-cam-btn:hover:not(:disabled) {
+  background: #edf4ef;
+  color: #15382a;
+}
+
+.sk-cam-btn:disabled {
+  opacity: .38;
+  cursor: default;
+}
+
+.sk-cam-btn:focus-visible {
+  outline: 2px solid #2b7a5b;
+  outline-offset: -2px;
+}
+
+.sk-compass-btn {
+  width: 36px;
+  height: 36px;
+  touch-action: none;
+}
+
+.sk-compass-btn[data-rotated="true"] {
+  border-color: #8bb59b;
+  background: rgba(244, 250, 246, .95);
+}
+
+.sk-compass-needle {
+  display: block;
+  transition: transform .04s linear;
+  pointer-events: none;
+}
+
+.sk-pitch-btn {
+  width: 100%;
+  height: 28px;
+}
+
+.sk-pitch-readout {
+  width: 100%;
+  padding: 4px 0;
+  border-top: 1px solid rgba(196, 210, 201, .65);
+  border-bottom: 1px solid rgba(196, 210, 201, .65);
+  color: #214a39;
+  font: 700 10.5px/1 system-ui, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.sk-pitch-readout:hover {
+  background: #f0f6f2;
 }
 
 .sk-3d-status {
@@ -622,6 +722,25 @@
     max-width: calc(100vw - 130px);
     padding: 7px 12px;
     font-size: 12px;
+  }
+
+  .sk-camera-hud {
+    right: 10px;
+    bottom: calc(max(18px, env(safe-area-inset-bottom, 18px)) + 86px);
+    gap: 6px;
+  }
+
+  .sk-pitch-group {
+    width: 40px;
+  }
+
+  .sk-compass-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .sk-pitch-btn {
+    height: 30px;
   }
 
   .sk-export-dialog {

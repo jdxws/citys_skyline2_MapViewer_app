@@ -45,13 +45,12 @@
   <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
   <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="0.1.3" />
+  <ModVersion Value="0.1.4" />
   <ChangeLog>
-Initial independent release of SKYLENS Atlas (0.1.3):
-- Added real per-direction traffic congestion export (GeoJSON/Road_Traffic.json) using CS2 native LaneFlow and CarLane flow offset, and integrated directional congestion delay into the routing engine.
-- Added exact CS2 intersection turn-restriction export (GeoJSON/Road_Turns.json) respecting forbidden/unsafe turns, median barriers, and blocking illegal mid-road U-turns at smooth continuous road joints.
-- Added 3D terrain elevation, measured building model heights, district economy, city statistics, and automatic subway station entrance generation.
-- Upgraded web viewer UI/3D rendering and added Options controls for choosing a custom snapshot export directory, opening exported snapshots in Explorer, and downloading Windows/Android offline apps.
+v0.1.4:
+- Added 3D elevated road, highway interchange, river bridge, rail viaduct, and footbridge rendering (deck surfaces, raised barriers, concrete box-girders, and bridge piers) in 3D mode, supporting both standard roads and High-Detail Roads (Network_Boundary 3D polygons) as well as 3D PNG image exports.
+- Added smooth desktop keyboard camera controls (WASD / Arrow keys to pan, Q/E tap or hold to rotate smoothly without stutter, R/F or PageUp/PageDown to adjust 3D pitch, Shift boost) plus middle-mouse-button rotate/pitch drag.
+- Raised 3D maximum pitch to 75° and added a bottom-right Compass &amp; 3D Pitch HUD control (click to reset North, drag to rotate, click/hold/drag pitch readout to adjust tilt).
   </ChangeLog>
   <GameVersion Value="1.6.*" />
   <Dependency Id="87428" DisplayName="Carto" />

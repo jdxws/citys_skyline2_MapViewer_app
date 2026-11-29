@@ -1,11 +1,24 @@
 import { snapshotSession, readSnapshot } from './export-renderer.mjs'
 import { createDemSource, elevationColors, readTerrainTiff } from './snapshot-terrain.mjs'
 import { matchBuildingHeights } from './snapshot-buildings.mjs'
+import { buildElevatedRoadGeometry, buildHighDetailElevatedRoadGeometry, create3DRoadLayer } from './snapshot-roads-3d.mjs'
+import { installCameraControls, normalizeBearing } from './camera-controls.mjs'
 
 const terrainId = 'skylens-elevation'
 const reliefId = 'skylens-topography'
 const buildingId = 'skylens-3d-buildings'
+const road3DId = 'skylens-3d-roads'
 const flatBuildingId = 'building-fill'
+const highDetailLayerId = 'network-boundary-fill'
+const MAX_PITCH_3D = 75
+const ELEVATED_ROAD_LINE_IDS = [
+  'road-elevated-casing', 'road-elevated-line',
+  'road-elevated2-casing', 'road-elevated2-line',
+  'road-elevated3-casing', 'road-elevated3-line',
+]
+const ELEVATED_ARROW_IDS = [
+  'road-direction-arrows-1', 'road-direction-arrows-2', 'road-direction-arrows-3',
+]
 const language = () => document.documentElement.lang.split('-')[0]
 const localized = (zh, en, ko) => ({ zh, en, ko })[language()] ?? en
 
@@ -68,6 +81,9 @@ function extrusionColor(expression) {
 }
 
 async function init(map) {
+  // Always enable desktop WASD/QE keyboard navigation, rotation, and compass on every snapshot (2D & 3D).
+  const cameraHud = installCameraControls(map)
+
   let root, manifest, snapshotId
   try {
     ({ root, snapshotId } = await snapshotSession())
@@ -97,7 +113,10 @@ async function init(map) {
   dock.append(terrainButton, button)
   document.body.append(legend, status)
 
-  let active = false, relief = false, preference, camera, controls, prevLight, prevSky, assetPromise, terrainPromise
+  let active = false, relief = false, preference, camera, entryBearing, controls, prevLight, prevSky
+  let assetPromise, terrainPromise, loadedAssets = null
+  let activeRoads3D = null, highDetailRoads3D = null
+  let savedElevatedOpacity = null, savedHighDetailFilter = undefined, highDetailFilterApplied = false
   const label = () => {
     const viewText = active ? localized('返回 2D', 'Back to 2D', '2D로 돌아가기') : localized('3D 地图', '3D map', '3D 지도')
     const viewShort = active ? '2D' : '3D'
@@ -161,15 +180,33 @@ async function init(map) {
       const matched = matchBuildingHeights(footprints, heights)
       return matched.features.length ? matched : null
     }
-    const results = await Promise.allSettled([loadTerrain(), buildings()])
-    const errors = results.filter(r => r.status === 'rejected').map(r => r.reason.message)
+    const network = async () => {
+      const source = map.getSource('network')
+      const current = await source?.getData?.()
+      if (current?.type === 'FeatureCollection') return current
+      return readSnapshot(root, 'GeoJSON/Network_Centerline.json')
+    }
+    const results = await Promise.allSettled([loadTerrain(), buildings(), network()])
+    const errors = results.slice(0, 2).filter(r => r.status === 'rejected').map(r => r.reason.message)
     if (errors.length) assetPromise = null
-    return { terrain: results[0].value, buildings: results[1].value, errors }
+    const terrain = results[0].status === 'fulfilled' ? results[0].value : null
+    const buildingData = results[1].status === 'fulfilled' ? results[1].value : null
+    const networkData = results[2].status === 'fulfilled' ? results[2].value : null
+    let roads3d = null
+    if (terrain && networkData) {
+      try {
+        roads3d = buildElevatedRoadGeometry(networkData, terrain.sampleLonLat)
+      } catch (err) {
+        console.warn('3D road geometry build skipped:', err)
+      }
+    }
+    return { terrain, buildings: buildingData, networkData, roads3d, errors }
   }
 
   function showRelief(show, source) {
     if (show && !map.getLayer(reliefId)) {
-      const before = map.getStyle().layers.find(layer => layer.type !== 'background')?.id
+      const before = map.getLayersOrder?.().find(id => map.getLayer(id)?.type !== 'background')
+        ?? map.getStyle().layers.find(layer => layer.type !== 'background')?.id
       map.addSource(reliefId, source)
       try {
         map.addLayer({ id: reliefId, type: 'raster', source: reliefId, paint: {
@@ -223,7 +260,99 @@ async function init(map) {
     prevSky = undefined
   }
 
+  function dimFlatElevatedRoads() {
+    savedElevatedOpacity = []
+    for (const id of ELEVATED_ROAD_LINE_IDS) {
+      if (!map.getLayer(id)) continue
+      const prev = map.getPaintProperty(id, 'line-opacity')
+      savedElevatedOpacity.push([id, 'line-opacity', prev])
+      map.setPaintProperty(id, 'line-opacity', 0)
+    }
+    for (const id of ELEVATED_ARROW_IDS) {
+      if (!map.getLayer(id)) continue
+      const prev = map.getPaintProperty(id, 'icon-opacity')
+      savedElevatedOpacity.push([id, 'icon-opacity', prev])
+      map.setPaintProperty(id, 'icon-opacity', 0)
+    }
+  }
+
+  function restoreFlatElevatedRoads() {
+    if (!savedElevatedOpacity) return
+    for (const [id, prop, prev] of savedElevatedOpacity) {
+      if (!map.getLayer(id)) continue
+      map.setPaintProperty(id, prop, prev === undefined ? 1 : prev)
+    }
+    savedElevatedOpacity = null
+  }
+
+  function isHighDetailVisible() {
+    return Boolean(map.getLayer(highDetailLayerId)) &&
+      map.getLayoutProperty(highDetailLayerId, 'visibility') === 'visible'
+  }
+
+  function applyHighDetail3DFilter(hideElevated) {
+    if (!map.getLayer(highDetailLayerId)) return
+    if (hideElevated) {
+      if (!highDetailFilterApplied) {
+        savedHighDetailFilter = map.getFilter(highDetailLayerId)
+        highDetailFilterApplied = true
+      }
+      const noElevated = ['!=', ['get', 'Form'], 'Elevated']
+      map.setFilter(highDetailLayerId, savedHighDetailFilter ? ['all', savedHighDetailFilter, noElevated] : noElevated)
+    } else if (highDetailFilterApplied) {
+      map.setFilter(highDetailLayerId, savedHighDetailFilter ?? null)
+      highDetailFilterApplied = false
+      savedHighDetailFilter = undefined
+    }
+  }
+
+  async function mount3DRoads(preferHighDetail) {
+    const assets = loadedAssets
+    if (!assets?.terrain) return
+    let targetGeometry = assets.roads3d
+    let useHighDetail = false
+
+    if (preferHighDetail && map.getSource('network-boundary')) {
+      try {
+        if (!highDetailRoads3D) {
+          const nbData = await map.getSource('network-boundary')?.getData?.()
+          if (nbData?.type === 'FeatureCollection') {
+            highDetailRoads3D = buildHighDetailElevatedRoadGeometry(nbData, assets.networkData, assets.terrain.sampleLonLat)
+          }
+        }
+        if (highDetailRoads3D) {
+          targetGeometry = highDetailRoads3D
+          useHighDetail = true
+        }
+      } catch (err) {
+        console.warn('High-detail 3D road geometry build skipped:', err)
+      }
+    }
+
+    if (!targetGeometry) return
+    if (map.getLayer(road3DId)) map.removeLayer(road3DId)
+    const labels = map.getLayersOrder?.().find(id => map.getLayer(id)?.type === 'symbol')
+      ?? map.getStyle().layers.find(layer => layer.type === 'symbol')?.id
+    try {
+      map.addLayer(create3DRoadLayer(targetGeometry, { id: road3DId }), labels)
+      if (!savedElevatedOpacity) dimFlatElevatedRoads()
+      applyHighDetail3DFilter(useHighDetail || preferHighDetail)
+      activeRoads3D = targetGeometry
+      map.triggerRepaint?.()
+    } catch (roadErr) {
+      console.warn('3D road WebGL layer skipped:', roadErr)
+      if (map.getLayer(road3DId)) map.removeLayer(road3DId)
+      restoreFlatElevatedRoads()
+      applyHighDetail3DFilter(false)
+      activeRoads3D = null
+    }
+  }
+
   function disable() {
+    if (map.getLayer(road3DId)) map.removeLayer(road3DId)
+    restoreFlatElevatedRoads()
+    applyHighDetail3DFilter(false)
+    activeRoads3D = null
     if (map.getTerrain()?.source === terrainId) map.setTerrain(null)
     if (map.getLayer(buildingId)) map.removeLayer(buildingId)
     if (map.getSource(buildingId)) map.removeSource(buildingId)
@@ -231,11 +360,45 @@ async function init(map) {
     restore2DAtmosphere()
     if (controls) {
       map.setMaxPitch(controls.maxPitch)
-      if (!controls.dragRotate) map.dragRotate?.disable()
       if (!controls.touchPitch) map.touchPitch?.disable()
     }
+    // Keep dragRotate enabled in 2D so desktop users can rotate in both 2D and 3D.
+    map.dragRotate?.enable?.()
     active = false
+    cameraHud?.set3DMode(false)
     label()
+  }
+
+  // Keep 3D roads synchronized whenever High-Detail Roads is toggled ON or OFF while in 3D mode.
+  window.addEventListener('skylens:high-detail-status', event => {
+    if (!active) return
+    const st = event.detail?.state
+    if (st === 'ready') void mount3DRoads(true)
+    else if (st === 'off') void mount3DRoads(false)
+  })
+
+  window.skylens3DRoads = {
+    isActive: () => active && Boolean(activeRoads3D),
+    createLayer: opts => (activeRoads3D ? create3DRoadLayer(activeRoads3D, opts) : null),
+    // MapLibre custom layers throw on serialize(); temporarily detach around getStyle() for PNG exports.
+    readStyleSafely: targetMap => {
+      const m = targetMap ?? map
+      const hadLayer = Boolean(m?.getLayer?.(road3DId))
+      let beforeId
+      if (hadLayer) {
+        const order = m.getLayersOrder?.() ?? []
+        const idx = order.indexOf(road3DId)
+        beforeId = idx >= 0 && idx + 1 < order.length ? order[idx + 1] : undefined
+        m.removeLayer(road3DId)
+      }
+      try {
+        return m.getStyle()
+      } finally {
+        if (hadLayer && active && activeRoads3D && !m.getLayer(road3DId)) {
+          try { m.addLayer(create3DRoadLayer(activeRoads3D, { id: road3DId }), beforeId) } catch {}
+        }
+      }
+    },
   }
 
   terrainButton.addEventListener('click', async () => {
@@ -256,8 +419,10 @@ async function init(map) {
     button.disabled = terrainButton.disabled = true
     try {
       if (active) {
-        await moveCamera(camera)
-        map.jumpTo(camera)
+        const userRotated = entryBearing != null && Math.abs(normalizeBearing(map.getBearing() - entryBearing)) > 1.5
+        const targetCamera = { pitch: 0, bearing: userRotated ? map.getBearing() : camera.bearing }
+        await moveCamera(targetCamera)
+        map.jumpTo(targetCamera)
         disable()
         if (preference === undefined && relief) showRelief(false)
         status.hidden = true
@@ -265,12 +430,14 @@ async function init(map) {
       }
       status.hidden = false
       status.textContent = localized('正在读取 3D 数据…', 'Loading 3D data…', '3D 데이터 로딩 중…')
-      const { terrain, buildings, errors } = await (assetPromise ??= loadAssets())
+      const assets = await (assetPromise ??= loadAssets())
+      loadedAssets = assets
+      const { terrain, buildings, errors } = assets
       if (!terrain && !buildings) throw new Error(errors.join(' · ') || localized('没有可用的 3D 数据', 'No usable 3D data', '사용 가능한 3D 데이터 없음'))
       camera = { pitch: map.getPitch(), bearing: map.getBearing() }
       controls = { maxPitch: map.getMaxPitch(), dragRotate: map.dragRotate?.isEnabled(),
         touchPitch: map.touchPitch?.isEnabled() }
-      map.setMaxPitch(65)
+      map.setMaxPitch(MAX_PITCH_3D)
       map.dragRotate?.enable()
       map.touchPitch?.enable()
       apply3DAtmosphere()
@@ -279,13 +446,14 @@ async function init(map) {
         map.setTerrain({ source: terrainId, exaggeration: 1 })
         if (preference !== false) showRelief(true, terrain.relief)
       }
+      const labels = map.getLayersOrder?.().find(id => map.getLayer(id)?.type === 'symbol')
+        ?? map.getStyle().layers.find(layer => layer.type === 'symbol')?.id
       if (buildings) {
         for (const feature of buildings.features) {
           feature.properties._commercialArea = feature.id != null &&
             map.getFeatureState({ source: 'buildings', id: feature.id }).commercialArea === true
         }
         map.addSource(buildingId, { type: 'geojson', data: buildings, maxzoom: 15 })
-        const labels = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id
         const color = map.getPaintProperty(flatBuildingId, 'fill-color') ?? '#edeee3'
         map.addLayer({
           id: buildingId, type: 'fill-extrusion', source: buildingId,
@@ -299,11 +467,14 @@ async function init(map) {
           },
         }, labels)
       }
+      await mount3DRoads(isHighDetailVisible())
       active = true
+      cameraHud?.set3DMode(true)
       label()
       status.hidden = !errors.length
       status.textContent = errors.join(' · ')
-      await moveCamera({ pitch: 54, bearing: camera.bearing - 24 })
+      entryBearing = normalizeBearing(camera.bearing - 24)
+      await moveCamera({ pitch: 54, bearing: entryBearing })
     } catch (error) {
       assetPromise = null
       disable()

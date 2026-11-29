@@ -175,6 +175,10 @@ export function createDemSource(tiff, proj4, datasetId, register) {
   const source = (kind, type, maxzoom) => ({
     type, tiles: [`${scheme}://${datasetId}/${kind}/{z}/{x}/{y}`], bounds, tileSize, minzoom: 10, maxzoom,
   })
+  const sampleLonLat = (lon, lat) => {
+    const [east, north] = projection.forward([lon, lat])
+    return tiff.sample(east, north, true)
+  }
   return { dem: { ...source('elevation', 'raster-dem', demMaxZoom), encoding: 'mapbox' },
-    relief: source('relief', 'raster', reliefMaxZoom) }
+    relief: source('relief', 'raster', reliefMaxZoom), sampleLonLat }
 }
