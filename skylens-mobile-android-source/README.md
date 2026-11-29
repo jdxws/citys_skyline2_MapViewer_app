@@ -6,7 +6,7 @@
 
 纯原生 Java + WebView，**没有任何第三方依赖**，只使用 Android 系统自带的 API。
 
-v0.1.2 修复了地图菜单展开后显示在屏幕顶部的问题：恢复加载 `android-mobile.css`，菜单重新锚定屏幕底部。与 v0.1.1 签名一致，可直接覆盖安装。已通过四种手机尺寸的模拟布局检查，尚未进行安卓真机验证。
+v0.1.3 同步了 3D 地形与建筑实测高度、按方向真实拥堵与路口转向限制导航（配合 `SKYLENS Atlas` 导出快照）及界面改版，同时保留底部面板布局。与 v0.1.1 / v0.1.2 签名一致（`versionCode 9`），可直接覆盖安装。尚未进行安卓真机验证。
 
 ## 一、构建并安装
 
@@ -25,7 +25,7 @@ v0.1.2 修复了地图菜单展开后显示在屏幕顶部的问题：恢复加�
 ```
 产物：`app/build/outputs/apk/debug/app-debug.apk`
 
-导出测试版产物在 `app/build/outputs/apk/exportPreview/app-exportPreview.apk`，包名为 `io.github.skylens.mobile.exportpreview`，有独立地图库，需重新导入地图，不会覆盖旧版。版本号为 `0.1.7-export-preview`。
+导出测试版产物在 `app/build/outputs/apk/exportPreview/app-exportPreview.apk`，包名为 `io.github.skylens.mobile.exportpreview`，有独立地图库，需重新导入地图，不会覆盖旧版。版本号为 `0.1.3-export-preview`。
 
 构建时优先使用本地 `.signing/debug.keystore`（不提交到 Git）。请保留此文件，以便以后用同一签名覆盖更新；没有此文件时使用 Android 默认的调试签名配置。签名与已安装旧版不一致时，原包名 APK 不能直接覆盖安装，可先使用并行测试版。
 
@@ -42,7 +42,7 @@ v0.1.2 修复了地图菜单展开后显示在屏幕顶部的问题：恢复加�
 3. 等导入完成（大快照仍可能有数百 MB，保持屏幕常亮），在“我的地图”里点“打开”。会保留高精度道路和用地统计所需的数据；高精度道路文件仅在地图里开启该图层后读取。
 4. 返回键回到地图库。地图库里可以重命名、删除；导入的是副本，不会动原文件。
 
-**可导入的内容**（自动识别）：快照 ZIP；快照文件夹（游戏的 `ModsData/CityMap/snapshots/<id>`）；
+**可导入的内容**（自动识别）：快照 ZIP；快照文件夹（游戏的 `ModsData/SkylensAtlas/snapshots/<id>`、自定义导出目录或 `ModsData/CityMap/snapshots/<id>`）；
 已构建 `dist` 里的 `data` 文件夹；包含多个快照的文件夹（全部导入）。
 快照需要是“已处理好”的：同级有 `GeoJSON/`、`manifest.json`、`water-mask.png`。
 **不支持**未处理的原始 `exported_files`（手机版没有整理功能）：请先用电脑版导入，再把电脑版地图库里的

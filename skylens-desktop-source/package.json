@@ -1,7 +1,7 @@
 {
   "name": "skylens-desktop",
   "productName": "SKYLENS Desktop",
-  "version": "0.1.7",
+  "version": "0.1.3",
   "description": "SKYLENS MAPS 离线桌面查看器：导入城市快照，在游戏之外查看 Cities: Skylines II 的城市地图",
   "main": "src/main/main.js",
   "author": "community",

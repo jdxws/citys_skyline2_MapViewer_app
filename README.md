@@ -53,7 +53,7 @@
 - **公共设施图标**：停车场、学校、警局、消防、医院、公园及公用设施等使用对应图标。
 - **城市统计**：查看全市汇总和分区数据，包括居民、住户、员工、公司、平均年龄、性别比、利润、工资、面积和人口密度等。
 - **用地统计**：按需统计住宅、商业、办公和工业等用地面积，避免地图打开时一次读取全部大文件。
-- **驾车路线**：提供最快路线、里程最短路线和避开高交通量路段路线，并将道路 `Volume` 和信号灯节点计入预计时间。
+- **驾车路线**：提供最快路线、里程最短路线和避开拥堵路段路线；配合 **SKYLENS Atlas** 导出的 `Road_Turns.json` 与 `Road_Traffic.json` 时，按游戏真实路口车道拓扑、禁转/禁掉头规则及按方向真实拥堵速度比计算（旧快照自动回退至道路 `Volume` 估算）。
 - **公共交通路线**：提供少走路、少换乘和最短时间路线；支持公交、火车、有轨电车、地铁、船舶和渡轮。
 - **地铁出入口**：导入快照时生成车站出入口索引，并根据入口、站内步行、线路和总耗时选择乘车方案。
 - **高精度道路展示**：按需加载道路面轮廓，减少默认打开地图时的内存和等待时间。
@@ -97,9 +97,9 @@
 
 | 平台 | 安装包 | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.1/SKYLENS.Desktop-0.1.1-Setup.exe) | 安装向导版，可选择安装目录 |
-| Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.1/SKYLENS.Desktop-0.1.1-Portable.exe) | 双击启动，无需安装 |
-| Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.2/SKYLENS-Android-0.1.2.apk) | v0.1.2，修复菜单底部布局 |
+| Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Setup.exe) | v0.1.3 安装向导版，可选择安装目录 |
+| Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Portable.exe) | v0.1.3 免安装版，双击启动 |
+| Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS-Android-0.1.3.apk) | v0.1.3，同步 3D 地图、拥堵/禁转导航与界面改版 |
 
 ### Windows
 
@@ -117,17 +117,17 @@
 
 最低支持 Android 8.0（API 26）。同签名版本可覆盖安装；升级前请保留原始快照 ZIP，卸载应用会清除应用内地图库。
 
-**Android v0.1.2 更新：** 修复地图菜单展开后显示在屏幕顶部的问题，恢复底部面板布局及向上展开、向下收起的操作。v0.1.2 与 v0.1.1 签名一致，可直接覆盖安装。已通过四种手机尺寸的模拟布局检查，尚未进行安卓真机验证。
+**Android v0.1.3 更新：** 同步 3D 地形与建筑实测高度、按方向真实交通拥堵与路口转向限制导航（配合 **SKYLENS Atlas** 导出快照）及界面改版，同时保留底部面板布局及向上展开、向下收起的手势操作。v0.1.3 与 v0.1.1 / v0.1.2 签名一致（`versionCode 9`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
 
-**旧版升级提示：** v0.1.1 / v0.1.2 与 v0.1.0 使用的签名证书不同，无法直接覆盖安装 v0.1.0。请先备份原始快照 ZIP 及需要保留的地图数据，再卸载旧版并安装新版，最后重新导入快照；卸载会清除应用内地图库。
+**旧版升级提示：** v0.1.1 – v0.1.3 与 v0.1.0 使用的签名证书不同，无法直接覆盖安装 v0.1.0。请先备份原始快照 ZIP 及需要保留的地图数据，再卸载旧版并安装新版，最后重新导入快照；卸载会清除应用内地图库。
 
 ## 准备城市数据
 
 查看地图前，需要先从游戏中导出一份城市快照。
 
-1. 在《城市：天际线 2》中安装并启用 **SKYLENS MAPS** 模组。
+1. 在《城市：天际线 2》中安装并启用配套模组 **SKYLENS Atlas**（推荐，支持 3D 地形、建筑实测高度、路口禁转与按方向拥堵数据，并可自定义导出目录）或原版 **SKYLENS MAPS** 模组。
 2. 按模组说明生成城市快照。
-3. 找到导出的 ZIP、`exported_files` 文件夹，或游戏目录中的 `ModsData/CityMap/snapshots/<id>`。
+3. 找到导出的 ZIP、`exported_files` 文件夹、自定义导出目录，或游戏目录中的 `ModsData/SkylensAtlas/snapshots/<id>` / `ModsData/CityMap/snapshots/<id>`。
 4. 把 ZIP 或文件夹传到目标设备。
 
 桌面版可以自动整理原始 `exported_files`。Android 版目前只接受已经整理好的快照，因此原始导出目录建议先用 Windows 版导入，再把地图库中的快照重新打包为 ZIP 传到手机。
@@ -165,7 +165,7 @@ Android 11 及以上版本不允许直接选择“下载”等存储根目录或
 | 已整理快照 ZIP | 支持 | 支持 |
 | 已整理快照文件夹 | 支持 | 支持 |
 | `dist/data` 所在文件夹结构 | 支持 | 支持 |
-| `ModsData/CityMap/snapshots/<id>` | 支持 | 支持，需是已整理内容 |
+| `ModsData/SkylensAtlas/snapshots/<id>` 或 `ModsData/CityMap/snapshots/<id>` | 支持 | 支持，需是已整理内容 |
 | 原始 `exported_files` | 支持，自动整理 | 暂不支持 |
 | 包含多个快照的文件夹 | 支持 | 支持，批量导入 |
 
@@ -211,15 +211,15 @@ water-mask.png
 
 选择起点和终点后，地图可以分别计算驾车与公共交通路线。
 
-> **导航功能仍存在已知问题，结果仅供参考。** 驾车路线尚不能准确判断道路交汇处的转向限制，可能包含跨越实线等游戏中不允许的转向。公共交通路线暂不能区分线路沿道路运行的正向与逆向，可能给出方向不符的乘车或换乘方案。请结合游戏中的道路标线、转向规则和实际线路方向核对结果。
+> **导航结果仅供参考，请留意快照类型与已知限制。** 配合 **SKYLENS Atlas** 导出的增强快照（含 `Road_Turns.json` 与 `Road_Traffic.json`）时，驾车导航会遵循游戏真实路口转向限制（含禁转标牌、中央隔离带与禁止无调头路段中途掉头）并按行驶方向计算真实交通拥堵；不含 `Road_Turns.json` 的旧快照则无法识别路口转向限制。公共交通路线暂不能区分线路沿道路运行的正向与逆向，可能给出方向不符的乘车或换乘方案。
 
 先点击地图中的建筑或设施，在详情中点击“设为起点”；再选另一个位置点击“设为终点”，在“路线规划”查看结果。若没有找到路线，先尝试路网连通、靠近道路或站点的两个位置。
 
 ### 驾车
 
-- **最快路线**：综合道路速度、道路 `Volume` 和信号灯节点估算行驶时间。
+- **最快路线**：优先使用 `Road_Traffic.json` 中按行驶方向导出的真实拥堵速度比，结合道路限速与信号灯节点估算行驶时间；旧快照自动回退至道路 `Volume` 估算。
 - **里程最短路线**：优先减少总行驶距离。
-- **避开高交通量**：提高高 `Volume` 路段的成本，倾向于绕开拥堵道路。
+- **避开拥堵路段**：提高真实拥堵方向的通行成本（旧快照回退至高 `Volume` 路段），倾向于绕开拥堵方向而不误避车流大但畅通的高速。
 
 路线时间为基于游戏快照的估算值，不等同于游戏内部的实时交通模拟结果。
 
@@ -273,8 +273,8 @@ npm run dist
 生成 Windows 安装程序和便携版 EXE，预期产物为：
 
 ```text
-release/SKYLENS Desktop-0.1.1-Setup.exe
-release/SKYLENS Desktop-0.1.1-Portable.exe
+release/SKYLENS Desktop-0.1.3-Setup.exe
+release/SKYLENS Desktop-0.1.3-Portable.exe
 ```
 
 安装程序已配置为带向导、允许选择安装目录、默认按当前用户安装。首次构建需要联网获取 npm 依赖、Electron 和 NSIS 工具。详细说明见[安装包制作指南](docs/发布与Windows安装包.md)。构建成功后仍需实际检查安装、运行与卸载流程。
@@ -344,6 +344,7 @@ WebView 加载虚拟地址 `https://appassets.androidplatform.net/`。网页资�
 
 ```text
 .
+├─ skylens-atlas-mod/              SKYLENS Atlas 游戏模组源码（CS2 增强快照与本地网页服务）
 ├─ skylens-desktop-source/         Windows / Electron 源码和地图库逻辑
 │  ├─ app/                         内置地图网页
 │  ├─ scripts/                     网页构建与地图功能补丁
@@ -366,7 +367,7 @@ WebView 加载虚拟地址 `https://appassets.androidplatform.net/`。网页资�
 - 大型城市可能占用较多内存，尤其是同时启用高精度道路或计算用地面积时。
 - 高精度道路面只用于显示，不参与点击选择；道路属性通过中心线查看。
 - 路线时间是基于道路速度、交通量、信号节点和固定停靠时间计算的估算值。
-- **交叉口转向限制识别不完整**：目前不能准确判断道路交汇处是否允许转向，可能规划出跨越实线等不符合游戏道路规则的路线。
+- **旧快照交叉口转向限制识别有限**：需使用 **SKYLENS Atlas** 导出包含 `Road_Turns.json` 的快照以启用完整路口转向与禁止中途掉头判断；未包含该文件的旧版快照仍可能规划出不符合游戏标线的转向。
 - **公共交通行驶方向尚未区分**：目前不能区分线路沿道路运行的正向与逆向，可能影响乘车方向、站点衔接及换乘方案的准确性。
 - Android 设备、WebView 版本和可用内存会影响地图加载速度及最大可导入规模。
 - 不保证与未来游戏或模组版本持续兼容。

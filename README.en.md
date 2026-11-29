@@ -51,7 +51,7 @@ The local map server launched by the upstream game mod depends on the game and m
 - **Public facility icons:** identify parking, schools, police, fire stations, healthcare, parks, utilities, and other facilities.
 - **City statistics:** compare citywide and district data, including residents, households, employees, companies, average age, gender ratio, profits, wages, area, and population density.
 - **Land-use statistics:** calculate residential, commercial, office, and industrial areas on demand instead of reading all large datasets when opening a map.
-- **Experimental driving routes:** compare fastest, shortest-distance, and avoid-high-traffic options. Estimated travel times account for road `Volume` and traffic-signal nodes.
+- **Driving routes:** compare fastest, shortest-distance, and avoid-congestion options. With **SKYLENS Atlas** snapshots (`Road_Turns.json` and `Road_Traffic.json`), routes respect CS2 intersection lane connections, forbidden/unsafe turns, mid-road U-turn restrictions, and per-direction actual-speed traffic congestion (older snapshots fall back to road `Volume`).
 - **Experimental transit routes:** compare least-walking, fewest-transfer, and shortest-time options across buses, trains, trams, subways, ships, and ferries.
 - **Subway entrances:** build an entrance index during import and consider access walking, station walking, transit segments, and total estimated time.
 - **Detailed road geometry:** load road surface outlines on demand to reduce initial loading time and memory use.
@@ -69,9 +69,9 @@ Download packages from **[Releases](https://github.com/jdxws/citys_skyline2_MapV
 
 | Platform | Download | Description |
 | --- | --- | --- |
-| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.1/SKYLENS.Desktop-0.1.1-Setup.exe) | Installation wizard with a choice of installation directory |
-| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.1/SKYLENS.Desktop-0.1.1-Portable.exe) | Launch the executable directly |
-| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.2/SKYLENS-Android-0.1.2.apk) | v0.1.2; fixes the bottom menu layout |
+| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Setup.exe) | v0.1.3 installation wizard with a choice of installation directory |
+| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Portable.exe) | v0.1.3 portable executable; launch directly |
+| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS-Android-0.1.3.apk) | v0.1.3; 3D maps, congestion/turn-aware routing, and UI refresh |
 
 ### Windows
 
@@ -89,17 +89,17 @@ Supports 64-bit Windows 10/11. Release packages include Electron and the files n
 
 Requires Android 8.0 (API 26) or later. Builds with the same signing certificate can update in place. Keep your original snapshot ZIPs before upgrading; uninstalling clears the application's map library.
 
-**Android v0.1.2 update:** fixes the map menu opening at the top of the screen, restoring the bottom panel and its expand/collapse gestures. v0.1.2 uses the same signing certificate as v0.1.1 and can update it in place. Layout checks passed at four simulated phone sizes; Android device verification has not been performed.
+**Android v0.1.3 update:** brings 3D terrain and measured building heights, real per-direction traffic congestion and intersection turn-restriction routing (with **SKYLENS Atlas** snapshots), and the refreshed UI while keeping the bottom panel and expand/collapse gestures. v0.1.3 uses the same signing certificate as v0.1.1 and v0.1.2 (`versionCode 9`) and can update them in place. Android device verification has not been performed for this release.
 
-**Older-version upgrade notice:** v0.1.1 / v0.1.2 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
+**Older-version upgrade notice:** v0.1.1 – v0.1.3 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
 
 ## Prepare city data
 
 Export a city snapshot from the game before opening it in the viewer:
 
-1. Install and enable **SKYLENS MAPS** in Cities: Skylines II, following the upstream instructions and required mod dependencies.
-2. Export a city snapshot as described in the upstream documentation.
-3. Locate the exported ZIP, `exported_files` folder, or the snapshot under `ModsData/CityMap/snapshots/<id>`.
+1. Install and enable the companion **SKYLENS Atlas** mod (recommended for 3D terrain, measured building heights, turn restrictions, per-direction traffic congestion, and custom export folders) or the original **SKYLENS MAPS** mod in Cities: Skylines II.
+2. Export a city snapshot from the mod's Options menu.
+3. Locate the exported ZIP, `exported_files` folder, custom export folder, or the snapshot under `ModsData/SkylensAtlas/snapshots/<id>` or `ModsData/CityMap/snapshots/<id>`.
 4. Transfer the ZIP or folder to the target device.
 
 Windows can prepare raw `exported_files` automatically. Android accepts prepared snapshots only. Import raw exports on Windows first, then ZIP the prepared snapshot from the Windows map library and transfer it to your phone.
@@ -137,7 +137,7 @@ On Android 11 and later, the system folder picker restricts selecting storage ro
 | Prepared snapshot ZIP | Supported | Supported |
 | Prepared snapshot folder | Supported | Supported |
 | A folder structure containing `dist/data` | Supported | Supported |
-| `ModsData/CityMap/snapshots/<id>` | Supported | Supported when already prepared |
+| `ModsData/SkylensAtlas/snapshots/<id>` or `ModsData/CityMap/snapshots/<id>` | Supported | Supported when already prepared |
 | Raw `exported_files` | Supported; prepared automatically | Not supported |
 | A folder containing multiple snapshots | Supported | Supported; batch import |
 
@@ -183,15 +183,15 @@ Snapshots with Bureau of Statistics GDP data show the game year, observed days, 
 
 Set an origin and a destination to calculate driving and public transit routes.
 
-> **Route planning has known issues and results are for reference only.** Driving routes do not reliably recognize turning restrictions at intersections and may include turns across solid road markings that are not allowed in the game. Transit routing does not yet distinguish a line's forward and reverse travel directions along roads, so boarding directions, stop connections, and transfer suggestions may be incorrect. Check results against the game's road markings, turning rules, and actual transit directions.
+> **Route planning results are for reference only; check snapshot compatibility and known limitations.** Enhanced snapshots exported by **SKYLENS Atlas** include `Road_Turns.json` and `Road_Traffic.json`, allowing driving routes to follow CS2 intersection turn restrictions (including forbidden/unsafe turns, medians, and blocking illegal mid-road U-turns) and per-direction traffic congestion. Snapshots without `Road_Turns.json` cannot enforce intersection turning restrictions. Transit routing does not yet distinguish a line's forward and reverse travel directions along roads, so boarding directions, stop connections, and transfer suggestions may be incorrect.
 
 Select a building or facility and set it as the origin in its details panel. Select another object and set it as the destination, then view the route-planning results. If no route is found, try two locations near connected roads or transit stops.
 
 ### Driving
 
-- **Fastest:** estimates travel time using road speed, `Volume`, and traffic-signal nodes.
+- **Fastest:** estimates travel time using per-direction congestion speed ratios from `Road_Traffic.json` (when present, otherwise falling back to `Volume`), road speed limits, and traffic-signal nodes.
 - **Shortest distance:** prioritizes a shorter total distance.
-- **Avoid high traffic:** increases the cost of high-`Volume` segments to favor alternatives.
+- **Avoid congestion:** increases the cost of genuinely congested travel directions (falling back to high-`Volume` segments on older snapshots) without penalizing busy free-flowing highways.
 
 Travel times are snapshot-based estimates and do not reproduce the game's live traffic simulation.
 
@@ -236,12 +236,12 @@ Build the installer and portable executable:
 npm run dist
 ```
 
-Expected outputs for version 0.1.1:
+Expected outputs for version 0.1.3:
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.1.1-Setup.exe
-  SKYLENS Desktop-0.1.1-Portable.exe
+  SKYLENS Desktop-0.1.3-Setup.exe
+  SKYLENS Desktop-0.1.3-Portable.exe
 ```
 
 The installer uses a wizard, allows changing the installation directory, and defaults to installing for the current user. The first build needs an internet connection to download npm dependencies, Electron, and NSIS tools. A successful build should still be followed by installation, launch, and uninstall checks. Additional packaging instructions are available in the [Chinese publishing guide](docs/发布与Windows安装包.md).
@@ -299,6 +299,7 @@ Both platforms reuse the SKYLENS MAPS frontend with a local map library, offline
 
 ```text
 .
+├─ skylens-atlas-mod/              SKYLENS Atlas CS2 mod source (enhanced snapshots & local server)
 ├─ skylens-desktop-source/         Windows / Electron source
 │  ├─ app/                         Bundled map frontend
 │  ├─ scripts/                     Frontend build and feature patches
@@ -321,7 +322,7 @@ Local maps, exports, dependencies, build outputs, and installation packages are 
 - Large cities may require substantial memory, especially with detailed roads enabled or during land-use calculations.
 - The detailed road surface layer is visual only; use road centerlines for property selection.
 - Travel times are estimates based on road speeds, traffic volume, signal nodes, and fixed stop-time assumptions.
-- **Incomplete turning-restriction recognition:** routes may include turns across solid markings or other movements not permitted by the game's road rules.
+- **Limited turning-restriction recognition on legacy snapshots:** export with **SKYLENS Atlas** (`Road_Turns.json`) to enforce intersection turn rules and block illegal mid-road U-turns; older snapshots without this file may still include turns across solid markings.
 - **Transit travel direction is not distinguished:** forward and reverse directions along roads are not yet differentiated, which can affect boarding directions, stop connections, and transfers.
 - Android device memory and WebView versions affect loading speed and the largest usable snapshot size.
 - Compatibility with future game or mod versions is not guaranteed.
