@@ -1,5 +1,5 @@
 <Publish>
-  <ModId Value="" />
+  <ModId Value="170099" />
   <DisplayName Value="SKYLENS Atlas" />
   <ShortDescription Value="3D city atlas, turn-aware &amp; traffic-aware navigation, transit and statistics viewer (Carto companion)." />
   <LongDescription>
@@ -48,7 +48,7 @@ Initial independent release of SKYLENS Atlas (0.1.3):
 - Upgraded web viewer UI/3D rendering and added Options controls for choosing a custom snapshot export directory, opening exported snapshots in Explorer, and downloading Windows/Android offline apps.
   </ChangeLog>
   <GameVersion Value="1.6.*" />
-  <Dependency Id="87428" />
+  <Dependency Id="87428" DisplayName="Carto" />
   <ExternalLink Type="github" Url="https://github.com/jdxws/citys_skyline2_MapViewer_app" />
-  <AccessLevel Value="Private" />
+  <Disclosure>The mod thumbnail image was generated with AI assistance, and AI coding tools were used to assist with parts of the code and documentation.</Disclosure>
 </Publish>

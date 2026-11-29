@@ -72,6 +72,7 @@ Download packages from **[Releases](https://github.com/jdxws/citys_skyline2_MapV
 | Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Setup.exe) | v0.1.3 installation wizard with a choice of installation directory |
 | Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS.Desktop-0.1.3-Portable.exe) | v0.1.3 portable executable; launch directly |
 | Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.3/SKYLENS-Android-0.1.3.apk) | v0.1.3; 3D maps, congestion/turn-aware routing, and UI refresh |
+| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.3 (requires Carto #87428) |
 
 ### Windows
 
@@ -97,7 +98,7 @@ Requires Android 8.0 (API 26) or later. Builds with the same signing certificate
 
 Export a city snapshot from the game before opening it in the viewer:
 
-1. Install and enable the companion **SKYLENS Atlas** mod (recommended for 3D terrain, measured building heights, turn restrictions, per-direction traffic congestion, and custom export folders) or the original **SKYLENS MAPS** mod in Cities: Skylines II.
+1. Install and enable the companion **[SKYLENS Atlas](https://mods.paradoxplaza.com/mods/170099/Windows)** mod (Paradox Mods ID `170099`; recommended for 3D terrain, measured building heights, turn restrictions, per-direction traffic congestion, and custom export folders) or the original **SKYLENS MAPS** mod in Cities: Skylines II.
 2. Export a city snapshot from the mod's Options menu.
 3. Locate the exported ZIP, `exported_files` folder, custom export folder, or the snapshot under `ModsData/SkylensAtlas/snapshots/<id>` or `ModsData/CityMap/snapshots/<id>`.
 4. Transfer the ZIP or folder to the target device.
