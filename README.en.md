@@ -171,6 +171,14 @@ Click the image export button in the lower-right corner of the map, choose an ex
 
 **Generation time depends on resolution, city data size, enabled layers, line and station counts, layout quality, and the device's CPU, GPU, memory, and WebView performance.** Phones usually take longer; start with 1024 or 2048 pixels and standard layout quality. Higher resolutions increase memory use and processing time: doubling the side length quadruples the pixel count. Subway SVG avoids PNG rasterization and encoding, but still requires layout computation. See the [image export guide (Chinese)](skylens-desktop-source/docs/MAP-EXPORT.md) for detailed options and limitations.
 
+## 3D maps and GDP
+
+Enhanced snapshots with `Elevation.tif` or `Building_Heights.json` show a **3D map** button. The camera eases between the two views and switches immediately when reduced motion is enabled. Terrain follows the exported elevation model. Matched footprints are extruded using measured building heights and retain the same building category colors as the 2D map. Large sites such as airports may use the outline of the entire site.
+
+For snapshots with elevation data, the independent **Terrain** layer shows elevation colors, shaded relief, and contour lines at 25 m intervals, or 100 m when zoomed out. Enable the layer to include it in an image export. The export dialog also supports saving the current 3D view as a PNG.
+
+Snapshots with Bureau of Statistics GDP data show the game year, observed days, year-to-date totals, annual forecasts, and available annual history in City Statistics. The forecast changes as more samples arrive. Select a district to browse its exported population and land, economy and tax, and industry and service indicators. Older snapshots retain the 2D map and their original statistics.
+
 ## Route planning
 
 Set an origin and a destination to calculate driving and public transit routes.

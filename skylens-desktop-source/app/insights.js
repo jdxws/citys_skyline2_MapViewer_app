@@ -165,15 +165,20 @@
   }
 
   async function loadSummary() {
-    const sessionResponse = await fetch('/session.json', { cache: 'no-store' })
+    const sessionResponse = await fetch(new URL('session.json', document.baseURI), { cache: 'no-store' })
     if (!sessionResponse.ok) throw new Error(`Session unavailable (${sessionResponse.status})`)
     const session = await sessionResponse.json()
-    const root = `/${String(session.dataRoot).replace(/^\/+/, '')}`
-    const areaResponse = await fetch(`${root}GeoJSON/Area_Boundary.json`)
+    const root = new URL(session.dataRoot, document.baseURI).href
+    const [areaResponse, economyModule] = await Promise.all([
+      fetch(`${root}GeoJSON/Area_Boundary.json`),
+      import('./export/snapshot-economy.mjs').catch(() => null),
+    ])
     if (!areaResponse.ok) throw new Error(`District data unavailable (${areaResponse.status})`)
     const data = await areaResponse.json()
     return {
       zoningUrl: `${root}GeoJSON/Zoning_Boundary.json`,
+      economyModule,
+      ...await economyModule?.readEconomicSnapshots(root),
       districts: data.features
         .map(feature => feature?.properties)
         .filter(properties => properties && properties.Object === 'District')
@@ -216,7 +221,10 @@
     close.type = 'button'
     close.setAttribute('aria-label', t('Close city overview'))
     close.textContent = t('Close')
-    close.addEventListener('click', () => { panel.hidden = true })
+    close.addEventListener('click', () => {
+      panel.hidden = true
+      document.getElementById('skylens-insights-button')?.setAttribute('aria-expanded', 'false')
+    })
     heading.append(titleGroup, close)
     fragment.append(heading)
 
@@ -229,7 +237,6 @@
       metric(t('Employees'), display(totalEmployees)),
       metric(t('Households'), display(totalHouseholds)),
       metric(t('Companies'), display(totalCompanies)),
-      metric(t('GDP / personal income'), t('Not provided')),
       metric(t('Profit · exported field'), precise(totalProfit)),
       metric(t('Wage · labor-weighted field'), weightedWage === null ? '—' : precise(weightedWage)),
       metric(t('Area · km²'), precise(sum(districts, 'Area') / 1_000_000)),
@@ -240,6 +247,8 @@
       metric(t('Companies / 1,000 residents · derived'), totalResidents > 0 ? precise(totalCompanies / totalResidents * 1000) : '—'),
     )
     fragment.append(grid)
+    if (cachedSummary?.cityStatistics) fragment.append(cachedSummary.economyModule.renderCityStatistics(cachedSummary.cityStatistics, document.documentElement.lang || 'en'))
+    if (cachedSummary?.economy) fragment.append(cachedSummary.economyModule.renderEconomy(cachedSummary.economy, document.documentElement.lang || 'en'))
 
     const section = document.createElement('h3')
     section.className = 'skylens-insights-section'
@@ -248,7 +257,9 @@
 
     const note = document.createElement('p')
     note.className = 'skylens-insights-note'
-    note.textContent = t('GDP and personal income are not exported as named measures. Profit is the source Profit field; profit per resident is only a derived comparison, not GDP per capita. Wage is the source Wage field (unit not specified), weighted by Labor for the city figure.')
+    note.textContent = cachedSummary?.economy
+      ? { zh: '利润与工资来自 Carto。GDP 数据来自统计局。', ko: '이익과 임금은 Carto, GDP는 통계국에서 가져옵니다.' }[document.documentElement.lang.split('-')[0]] || 'Profit and wages come from Carto. GDP comes from the Bureau of Statistics.'
+      : t('GDP and personal income are not exported as named measures. Profit is the source Profit field; profit per resident is only a derived comparison, not GDP per capita. Wage is the source Wage field (unit not specified), weighted by Labor for the city figure.')
     fragment.append(note)
 
     const landUseSection = document.createElement('h3')
@@ -430,6 +441,12 @@
         render(panel, cachedSummary.districts, cachedSummary.zoningUrl, cachedZoningSummary)
       }
     }
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !panel.hidden) {
+        panel.hidden = true
+        button.setAttribute('aria-expanded', 'false')
+      }
+    })
     new MutationObserver(updateLocale).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
     document.body.append(button, panel, highDetailButton)
     updateLocale()
@@ -562,7 +579,7 @@
       const panel = sidebar()
       if (!panel || panel.hidden || !window.matchMedia('(max-width: 700px)').matches) return
       const rect = panel.getBoundingClientRect()
-      handle.style.top = `${Math.max(6, rect.top - 15)}px`
+      handle.style.top = `${Math.max(8, rect.top + 6)}px`
       handle.style.bottom = 'auto'
     }
 
@@ -575,14 +592,35 @@
       requestAnimationFrame(positionHandle)
     }
 
+    const renderHandleContent = open => {
+      handle.replaceChildren()
+      if (open) {
+        const bar = document.createElement('span')
+        bar.className = 'sk-grab-bar'
+        bar.setAttribute('aria-hidden', 'true')
+        const hint = document.createElement('span')
+        hint.className = 'sk-grab-text'
+        hint.textContent = t('Close')
+        handle.append(bar, hint)
+      } else {
+        const icon = document.createElement('span')
+        icon.className = 'sk-handle-ico'
+        icon.setAttribute('aria-hidden', 'true')
+        icon.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3.5 6h13M3.5 10h13M3.5 14h9"/></svg>'
+        const label = document.createElement('span')
+        label.textContent = menuLabel()
+        handle.append(icon, label)
+      }
+    }
+
     const setHandleState = open => {
       handle.dataset.state = open ? sidebarSnap : 'collapsed'
-      handle.textContent = open ? t('Drag · click to close') : `⌃ ${menuLabel()}`
+      renderHandleContent(open)
       handle.setAttribute('aria-expanded', String(open))
-      handle.setAttribute('aria-label', open ? t('Close') : menuLabel())
+      handle.setAttribute('aria-label', open ? t('Drag · click to close') : menuLabel())
       if (!open) {
         handle.style.top = 'auto'
-        handle.style.bottom = '58px'
+        handle.style.removeProperty('bottom')
       }
     }
 
@@ -702,8 +740,15 @@
   function syncSidebarHandleLanguage() {
     if (!sidebarSheetHandle) return
     const collapsed = sidebarSheetHandle.dataset.state === 'collapsed'
-    sidebarSheetHandle.textContent = collapsed ? `⌃ ${t('Menu')}` : t('Drag · click to close')
-    sidebarSheetHandle.setAttribute('aria-label', collapsed ? t('Menu') : t('Close'))
+    if (collapsed) {
+      const spans = sidebarSheetHandle.querySelectorAll('span')
+      if (spans.length >= 2) spans[1].textContent = t('Menu')
+      else sidebarSheetHandle.textContent = t('Menu')
+    } else {
+      const hint = sidebarSheetHandle.querySelector('.sk-grab-text')
+      if (hint) hint.textContent = t('Close')
+    }
+    sidebarSheetHandle.setAttribute('aria-label', collapsed ? t('Menu') : t('Drag · click to close'))
   }
 
   function collapseSidebarOnPhone(tries = 12) {

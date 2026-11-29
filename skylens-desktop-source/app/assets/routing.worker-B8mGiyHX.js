@@ -9,7 +9,198 @@
   for(distances[t]=0,heap.push({node:t,cost:0});heap.length;){const current=heap.pop();if(current.cost!==distances[current.node])continue;if(current.node===e)break;for(const edge of h[current.node]){const edgeCost=cost(edge);const next=current.cost+edgeCost;if(next>=distances[edge.to])continue;distances[edge.to]=next;previousEdges[edge.to]=edge;previousNodes[edge.to]=current.node;heap.push({node:edge.to,cost:next})}}
   if(!Number.isFinite(distances[e]))return null;
   const path=[];for(let node=e;node!==t;node=previousNodes[node]){const edge=previousEdges[node];if(!edge)return null;path.push(edge)}return path.reverse()
-}class et{
+}/*skylens-road-turn-routing*/
+function applyRoadTraffic(graph, collection) {
+  const traffic = collection.skylensRoadTraffic
+  if (traffic?.schemaVersion !== 1 || traffic.networkFeatures !== collection.features.length ||
+      !traffic.roads || typeof traffic.roads !== 'object') return false
+  let applied = 0
+  for (const segment of graph.segments) {
+    const pair = traffic.roads[String(segment.featureId)]
+    if (!Array.isArray(pair) || pair.length < 2) continue
+    const fwd = typeof pair[0] === 'number' && Number.isFinite(pair[0]) ? Math.max(0, Math.min(1, pair[0])) : null
+    const bwd = typeof pair[1] === 'number' && Number.isFinite(pair[1]) ? Math.max(0, Math.min(1, pair[1])) : null
+    if (fwd !== null) {
+      segment.forwardFlow = fwd
+      for (const edge of graph.adjacency[segment.from]) {
+        if (edge.featureId === segment.featureId && edge.to === segment.to &&
+            edge.coordinates[0] === segment.start && edge.coordinates[1] === segment.end) {
+          edge.flow = fwd
+          applied++
+        }
+      }
+    }
+    if (bwd !== null) {
+      segment.backwardFlow = bwd
+      for (const edge of graph.adjacency[segment.to]) {
+        if (edge.featureId === segment.featureId && edge.to === segment.from &&
+            edge.coordinates[0] === segment.end && edge.coordinates[1] === segment.start) {
+          edge.flow = bwd
+          applied++
+        }
+      }
+    }
+  }
+  graph.hasRealTraffic = applied > 0
+  return graph.hasRealTraffic
+}
+function indexRoadTurns(graph, collection) {
+  const rules = collection.skylensRoadTurns
+  const indexed = new Map()
+  if (rules?.schemaVersion !== 1 || rules.networkFeatures !== collection.features.length ||
+      !Array.isArray(rules.junctions)) return indexed
+  const endpoint = (point, node) => Array.isArray(point) && graph.endpointNodes.get(graph.pointKey(point)) === node
+  for (const rule of rules.junctions) {
+    const point = rule?.point
+    if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite) ||
+        !Array.isArray(rule.blocked)) continue
+    const node = graph.endpointNodes.get(graph.pointKey(point))
+    if (node === undefined) continue
+    const exits = new Set(graph.adjacency[node].map(edge => edge.featureId))
+    for (const pair of rule.blocked) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isInteger)) continue
+      const [from, to] = pair
+      const feature = collection.features[from]
+      const coordinates = feature?.geometry?.coordinates
+      const direction = feature?.properties?.Direction
+      if (!coordinates?.length || !exits.has(to)) continue
+      const arrives = ((direction === 'Forward' || direction === 'Both') && endpoint(coordinates.at(-1), node)) ||
+        ((direction === 'Backward' || direction === 'Both') && endpoint(coordinates[0], node))
+      if (!arrives) continue
+      if (!indexed.has(node)) indexed.set(node, new Map())
+      const approaches = indexed.get(node)
+      if (!approaches.has(from)) approaches.set(from, new Set())
+      approaches.get(from).add(to)
+    }
+  }
+  // Prevent invented 180-degree mid-road U-turns at smooth degree-2 road segment joints
+  // omitted from Road_Turns.json (e.g. continuous divided highway segments without CS2 NodeLanes).
+  const roadFeatures = new Set(graph.segments.map(segment => segment.featureId))
+  const endpointFeatures = new Map()
+  const endpointIncoming = new Map()
+  const endpointOutgoing = new Map()
+  const recordEndpoint = (node, featureId, arrives, leaves) => {
+    if (node === undefined) return
+    if (!endpointFeatures.has(node)) endpointFeatures.set(node, new Set())
+    endpointFeatures.get(node).add(featureId)
+    if (arrives) {
+      if (!endpointIncoming.has(node)) endpointIncoming.set(node, new Set())
+      endpointIncoming.get(node).add(featureId)
+    }
+    if (leaves) {
+      if (!endpointOutgoing.has(node)) endpointOutgoing.set(node, new Set())
+      endpointOutgoing.get(node).add(featureId)
+    }
+  }
+  for (const featureId of roadFeatures) {
+    const feature = collection.features[featureId]
+    const coordinates = feature?.geometry?.coordinates
+    const direction = feature?.properties?.Direction
+    if (!Array.isArray(coordinates) || coordinates.length < 2) continue
+    const startNode = graph.endpointNodes.get(graph.pointKey(coordinates[0]))
+    const endNode = graph.endpointNodes.get(graph.pointKey(coordinates.at(-1)))
+    recordEndpoint(startNode, featureId, direction === 'Backward' || direction === 'Both', direction === 'Forward' || direction === 'Both')
+    recordEndpoint(endNode, featureId, direction === 'Forward' || direction === 'Both', direction === 'Backward' || direction === 'Both')
+  }
+  for (const [node, features] of endpointFeatures) {
+    if (indexed.has(node) || features.size !== 2) continue
+    const incoming = endpointIncoming.get(node)
+    const outgoing = endpointOutgoing.get(node)
+    if (!incoming || !outgoing) continue
+    for (const from of incoming) {
+      if (!outgoing.has(from)) continue
+      let hasOtherExit = false
+      for (const exit of outgoing) {
+        if (exit !== from) { hasOtherExit = true; break }
+      }
+      if (!hasOtherExit) continue
+      if (!indexed.has(node)) indexed.set(node, new Map())
+      const approaches = indexed.get(node)
+      if (!approaches.has(from)) approaches.set(from, new Set())
+      approaches.get(from).add(from)
+    }
+  }
+  return indexed
+}
+function roadTurnAdjacency(graph, routeAdjacency) {
+  if (!graph.roadTurns?.size) return routeAdjacency
+  const original = graph.adjacency
+  const junctions = graph.roadJunctionNodes
+  const isInterior = node => node < original.length && !junctions.has(node)
+  const empty = []
+  const compact = routeAdjacency.map((_, node) => isInterior(node) ? empty : [])
+
+  function combine(chain, exit) {
+    const path = exit ? [...chain, exit] : chain
+    if (path.length === 1) return path[0]
+    const first = path[0], last = path.at(-1)
+    let distance = 0, seconds = 0, signalPenalty = 0, trafficDelay = 0
+    const coordinates = [first.coordinates[0]]
+    for (const edge of path) {
+      distance += edge.distance
+      seconds += edge.seconds
+      signalPenalty += graph.trafficSignalDelay(edge)
+      trafficDelay += graph.trafficVolumeDelay(edge)
+      coordinates.push(edge.coordinates[1])
+    }
+    return { to: last.to, distance, seconds, coordinates, signalPenalty, trafficDelay,
+      featureId: first.featureId, kind: first.kind, volume: first.volume, flow: first.flow }
+  }
+
+  // Contract polyline vertices. The graph may branch at a real junction or at
+  // the destination snap, but it cannot invent a U-turn between junctions.
+  for (let from = 0; from < routeAdjacency.length; from++) {
+    if (isInterior(from)) continue
+    for (const edge of routeAdjacency[from]) {
+      if (!isInterior(edge.to)) {
+        compact[from].push(edge)
+        continue
+      }
+      const chain = [edge]
+      let previous = edge.roadNeighbor ?? from
+      let cursor = edge.to
+      while (isInterior(cursor)) {
+        for (let i = original[cursor].length; i < routeAdjacency[cursor].length; i++) {
+          const exit = routeAdjacency[cursor][i]
+          if (exit.distance === 0 || exit.roadNeighbor !== previous) compact[from].push(combine(chain, exit))
+        }
+        const continuation = original[cursor].find(next => next.to !== previous && next.featureId === edge.featureId)
+        if (!continuation) break
+        chain.push(continuation)
+        previous = cursor
+        cursor = continuation.to
+      }
+      if (!isInterior(cursor)) compact[from].push(combine(chain))
+    }
+  }
+
+  // The base state at each node is used for unrestricted arrivals. Only
+  // approaches with a verified block need their own search state.
+  const expanded = new Map()
+  for (const [node, approaches] of graph.roadTurns) {
+    const states = new Map()
+    expanded.set(node, states)
+    for (const [from, blocked] of approaches) {
+      states.set(from, { state: compact.length, blocked })
+      compact.push(empty)
+    }
+  }
+  for (let node = 0; node < routeAdjacency.length; node++) {
+    if (compact[node] === empty) continue
+    compact[node] = compact[node].map(edge => {
+      const next = edge.distance > 0 && expanded.get(edge.to)?.get(edge.featureId)
+      return next ? { ...edge, to: next.state, signalPenalty: graph.trafficSignalDelay(edge) } : edge
+    })
+  }
+  for (const [node, states] of expanded) {
+    for (const { state, blocked } of states.values()) {
+      compact[state] = compact[node].filter(edge => edge.distance === 0 || !blocked.has(edge.featureId))
+    }
+  }
+  return compact
+}
+/*skylens-road-turn-routing-end*/
+class et{
   constructor(mode,network){
     this.mode=mode;
     const endpoints=new Set;
@@ -52,8 +243,8 @@
       this.signalNodes.add(node);
     }
   }
-  trafficSignalDelay(edge){return edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0}
-  trafficVolumeDelay(edge){return edge.kind==="access"?0:edge.seconds*Math.min(1.2,Math.max(0,edge.volume||0)/700)}
+  trafficSignalDelay(edge){return edge.signalPenalty??(edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0)}
+  trafficVolumeDelay(edge){if(edge.trafficDelay!==undefined)return edge.trafficDelay;if(edge.kind==="access")return 0;if(typeof edge.flow==="number"&&Number.isFinite(edge.flow)){const eff=Math.max(.08,Math.min(1,edge.flow));return edge.seconds*(1/eff-1)}return edge.seconds*Math.min(1.2,Math.max(0,edge.volume||0)/700)}
   edgeEstimate(edge){return edge.seconds+this.trafficSignalDelay(edge)+this.trafficVolumeDelay(edge)}
   route(origin,destination){
     const maxDistance=this.mode==="vehicle"?v.vehicleAccessMeters:v.walkingAccessMeters;
@@ -63,19 +254,37 @@
     const adjacency=this.adjacency.map(edges=>edges.slice()),source=adjacency.length,sink=source+1;
     adjacency.push([],[]);
     const walkingSpeed=v.walkingMetersPerSecond;
-    const addEdge=(from,to,start,end,distance,seconds,featureId,kind,volume=0)=>this.edge(adjacency,from,to,start,end,distance,seconds,featureId,kind,volume);
+    const addEdge=(from,to,start,end,distance,seconds,featureId,kind,volume=0)=>{
+      this.edge(adjacency,from,to,start,end,distance,seconds,featureId,kind,volume);
+      return adjacency[from].at(-1);
+    };
     const attach=(projection,node,outgoing)=>{
-      const segment=projection.segment,before=segment.distance*projection.fraction,after=segment.distance-before;
-      if(segment.direction!=="Backward")(outgoing?addEdge(node,segment.to,projection.point,segment.end,after,segment.seconds*(1-projection.fraction),segment.featureId,this.mode,segment.volume):addEdge(segment.from,node,segment.start,projection.point,before,segment.seconds*projection.fraction,segment.featureId,this.mode,segment.volume));
-      if(segment.direction!=="Forward")(outgoing?addEdge(node,segment.from,projection.point,segment.start,before,segment.seconds*projection.fraction,segment.featureId,this.mode,segment.volume):addEdge(segment.to,node,segment.end,projection.point,after,segment.seconds*(1-projection.fraction),segment.featureId,this.mode,segment.volume));
+      const segment=projection.segment,before=projection.fraction,after=1-before;
+      const connect=(roadNode,roadNeighbor,roadPoint,fraction,flow)=>{
+        const distance=segment.distance*fraction, seconds=segment.seconds*fraction;
+        const edge=outgoing
+          ?addEdge(node,roadNode,projection.point,roadPoint,distance,seconds,segment.featureId,this.mode,segment.volume)
+          :addEdge(roadNode,node,roadPoint,projection.point,distance,seconds,segment.featureId,this.mode,segment.volume);
+        edge.roadNeighbor=roadNeighbor;
+        if(typeof flow==="number")edge.flow=flow;
+      };
+      if(segment.direction!=="Backward"){
+        if(outgoing)connect(segment.to,segment.from,segment.end,after,segment.forwardFlow);
+        else connect(segment.from,segment.to,segment.start,before,segment.forwardFlow);
+      }
+      if(segment.direction!=="Forward"){
+        if(outgoing)connect(segment.from,segment.to,segment.start,before,segment.backwardFlow);
+        else connect(segment.to,segment.from,segment.end,after,segment.backwardFlow);
+      }
     };
     const originNodes=origins.map(({point,snap})=>{const node=adjacency.length;adjacency.push([]);addEdge(source,node,point,snap.point,snap.distance,snap.distance/walkingSpeed,null,"access",0);attach(snap,node,true);return node});
     const destinationNodes=destinations.map(({point,snap})=>{const node=adjacency.length;adjacency.push([]);attach(snap,node,false);addEdge(node,sink,snap.point,point,snap.distance,snap.distance/walkingSpeed,null,"access",0);return node});
     for(const[originIndex,{snap:originSnap}]of origins.entries())for(const[destinationIndex,{snap:destinationSnap}]of destinations.entries()){
       if(originSnap.segment!==destinationSnap.segment)continue;
       const segment=originSnap.segment,fraction=destinationSnap.fraction-originSnap.fraction;
-      if(fraction>=0&&segment.direction!=="Backward"||fraction<=0&&segment.direction!=="Forward")addEdge(originNodes[originIndex],destinationNodes[destinationIndex],originSnap.point,destinationSnap.point,Math.abs(fraction)*segment.distance,Math.abs(fraction)*segment.seconds,segment.featureId,this.mode,segment.volume);
+      if(fraction>=0&&segment.direction!=="Backward"||fraction<=0&&segment.direction!=="Forward"){const directEdge=addEdge(originNodes[originIndex],destinationNodes[destinationIndex],originSnap.point,destinationSnap.point,Math.abs(fraction)*segment.distance,Math.abs(fraction)*segment.seconds,segment.featureId,this.mode,segment.volume);const directFlow=fraction>=0?segment.forwardFlow:segment.backwardFlow;if(typeof directFlow==="number")directEdge.flow=directFlow;}
     }
+    const searchAdjacency=roadTurnAdjacency(this,adjacency);
     const strategies=[
       {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},
       {strategy:"shortest",cost:edge=>edge.distance},
@@ -83,7 +292,7 @@
     ];
     const routes=[];
     for(const strategy of strategies){
-      const path=tt(adjacency,source,sink,strategy.cost);
+      const path=tt(searchAdjacency,source,sink,strategy.cost);
       if(!path)continue;
       const signalPenalty=path.reduce((total,edge)=>total+this.trafficSignalDelay(edge),0),trafficDelay=path.reduce((total,edge)=>total+this.trafficVolumeDelay(edge),0);
       routes.push({
@@ -93,7 +302,7 @@
         signalPenalty,
         trafficDelay,
         accessDistance:path.filter(edge=>edge.kind==="access").reduce((total,edge)=>total+edge.distance,0),
-        coordinates:path.map(edge=>edge.coordinates),
+        coordinates:path.flatMap(edge=>edge.coordinates.slice(1).map((point,index)=>[edge.coordinates[index],point])),
         featureIds:[...new Set(path.flatMap(edge=>edge.featureId===null?[]:[edge.featureId]))],
       });
     }
@@ -293,4 +502,4 @@ class yt{
     if(!journeys.length)return this.routeOne(origin,destination,"shortest-time");
     return{journeys,journey:journeys[0]};
   }
-}let B=null,R=null,RB=null,q=null,P="",SU=null;self.onmessage=h=>{const t=h.data;if(t.type==="init"){if(t.configVersion!==v.version)return;P=t.datasetId,q=t.network,SU=t.subwayEntrances??null,B=new et("vehicle",t.network),self.postMessage({type:"ready",datasetId:P,excluded:B.excluded});return}if(t.type==="transit-data"){if(P!==t.datasetId||t.configVersion!==v.version||!q)return;RB=new yt(q,t.pois,t.routes,null);try{try{R=new yt(q,t.pois,t.routes,SU)}catch(error){console.warn("Subway entrance routing disabled:",error instanceof Error?error.message:String(error)),SU=null,R=RB}B.applyTrafficLights(t.pois),self.postMessage({type:"transit-ready",datasetId:P,routes:R.data.routes.length,stops:R.data.occurrences.length,excluded:R.data.excluded})}catch(e){self.postMessage({type:"transit-error",datasetId:P,error:e instanceof Error?e.message:String(e)})}return}if(t.type==="route-transit"){if(!R||P!==t.datasetId||t.configVersion!==v.version){self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:t.datasetId,error:"대중교통 경로 데이터가 준비되지 않았습니다."});return}try{self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:P,outcome:(()=>{const primary=R.route(t.origin,t.destination);if(primary?.journey||!RB||RB===R)return primary;const fallback=RB.route(t.origin,t.destination);return fallback?.journey?{...fallback,entranceFallback:true}:primary})()})}catch(e){self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:P,error:e instanceof Error?e.message:String(e)})}return}if(!B||P!==t.datasetId||t.configVersion!==v.version){self.postMessage({type:"error",requestId:t.requestId,datasetId:t.datasetId,error:"도로 데이터가 준비되지 않았습니다."});return}self.postMessage({type:"result",requestId:t.requestId,datasetId:P,outcome:B.route(t.origin,t.destination)})}})();
+}let B=null,R=null,RB=null,q=null,P="",SU=null;self.onmessage=h=>{const t=h.data;if(t.type==="init"){if(t.configVersion!==v.version)return;P=t.datasetId,q=t.network,SU=t.subwayEntrances??null,B=new et("vehicle",t.network),applyRoadTraffic(B,t.network),B.roadTurns=indexRoadTurns(B,t.network),B.roadJunctionNodes=B.roadTurns.size?new Set(B.endpointNodes.values()):null,self.postMessage({type:"ready",datasetId:P,excluded:B.excluded});return}if(t.type==="transit-data"){if(P!==t.datasetId||t.configVersion!==v.version||!q)return;RB=new yt(q,t.pois,t.routes,null);try{try{R=new yt(q,t.pois,t.routes,SU)}catch(error){console.warn("Subway entrance routing disabled:",error instanceof Error?error.message:String(error)),SU=null,R=RB}B.applyTrafficLights(t.pois),self.postMessage({type:"transit-ready",datasetId:P,routes:R.data.routes.length,stops:R.data.occurrences.length,excluded:R.data.excluded})}catch(e){self.postMessage({type:"transit-error",datasetId:P,error:e instanceof Error?e.message:String(e)})}return}if(t.type==="route-transit"){if(!R||P!==t.datasetId||t.configVersion!==v.version){self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:t.datasetId,error:"대중교통 경로 데이터가 준비되지 않았습니다."});return}try{self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:P,outcome:(()=>{const primary=R.route(t.origin,t.destination);if(primary?.journey||!RB||RB===R)return primary;const fallback=RB.route(t.origin,t.destination);return fallback?.journey?{...fallback,entranceFallback:true}:primary})()})}catch(e){self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:P,error:e instanceof Error?e.message:String(e)})}return}if(!B||P!==t.datasetId||t.configVersion!==v.version){self.postMessage({type:"error",requestId:t.requestId,datasetId:t.datasetId,error:"도로 데이터가 준비되지 않았습니다."});return}self.postMessage({type:"result",requestId:t.requestId,datasetId:P,outcome:B.route(t.origin,t.destination)})}})();

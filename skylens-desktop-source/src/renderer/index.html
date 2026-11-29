@@ -10,45 +10,69 @@
 <body>
   <header class="top">
     <div class="brand">
-      <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 4 28 10.5 16 17 4 10.5z" fill="#7ee0c6"/><path d="M4 15.5 16 22 28 15.5" fill="none" stroke="#3fb8a0" stroke-width="2.4" stroke-linejoin="round"/><path d="M4 20.5 16 27 28 20.5" fill="none" stroke="#2a8a7a" stroke-width="2.4" stroke-linejoin="round"/></svg></div>
-      <div>
-        <h1>SKYLENS Desktop</h1>
-        <p>离线查看《城市：天际线 2》城市地图快照</p>
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="28" height="28">
+          <path d="M16 4 28 10.5 16 17 4 10.5z" fill="#7ee0c6"/>
+          <path d="M4 15.5 16 22 28 15.5" fill="none" stroke="#3fb8a0" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M4 20.5 16 27 28 20.5" fill="none" stroke="#2a8a7a" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>
       </div>
+      <div class="brand-copy">
+        <div class="brand-title">
+          <h1>SKYLENS Desktop</h1>
+          <span id="appVersion" class="version-pill hidden"></span>
+        </div>
+        <p>离线浏览《城市：天际线 2》城市地图、3D 地形、路线与统计快照</p>
+      </div>
+    </div>
+    <div class="top-actions" id="topActions">
+      <button id="topPickFolder" class="btn primary" type="button">导入文件夹…</button>
+      <button id="topPickZip" class="btn" type="button">导入 ZIP…</button>
     </div>
   </header>
 
   <main>
     <section id="drop" class="drop" tabindex="0" aria-label="导入地图">
       <div class="drop-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
       </div>
-      <h2>把地图拖到这里导入</h2>
-      <p>支持：快照 <b>.zip</b> 压缩包、<b>exported_files</b> 文件夹、已构建的 <b>dist</b> 文件夹，会自动识别。</p>
+      <div class="drop-copy">
+        <h2>把地图拖到这里导入</h2>
+        <p>支持快照 <b>.zip</b> 压缩包、<b>exported_files</b> 目录或已构建的 <b>dist</b> 文件夹，可批量拖入并自动整理。</p>
+      </div>
       <div class="actions">
         <button id="pickFolder" class="btn primary" type="button">选择文件夹…</button>
         <button id="pickZip" class="btn" type="button">选择 ZIP…</button>
       </div>
     </section>
 
-    <section>
+    <section class="library-section">
       <div class="section-head">
-        <h3>我的地图</h3>
-        <span id="count" class="muted"></span>
+        <div class="section-title">
+          <h3>我的地图</h3>
+          <span id="count" class="count-pill hidden"></span>
+        </div>
+        <span class="muted small section-tip">双击地图卡片可直接打开</span>
       </div>
       <div id="list" class="list"></div>
-      <div id="empty" class="empty hidden">还没有导入任何地图。把快照拖进上面的区域就可以开始。</div>
+      <div id="empty" class="empty hidden">还没有导入任何地图。把快照拖进上面的区域，或点击按钮开始。</div>
     </section>
   </main>
 
-  <footer class="foot"><span id="libraryDir" class="muted"></span><button id="changeLibrary" class="btn small" type="button">更改存储位置…</button></footer>
+  <footer class="foot">
+    <span id="libraryDir" class="muted foot-path"></span>
+    <button id="changeLibrary" class="btn small ghost" type="button">更改存储位置…</button>
+  </footer>
 
   <div id="overlay" class="overlay hidden" role="alertdialog" aria-live="polite">
     <div class="card progress">
-      <h3 id="progressTitle">正在导入…</h3>
+      <div class="progress-head">
+        <h3 id="progressTitle">正在导入…</h3>
+        <span id="progressPct" class="progress-pct"></span>
+      </div>
       <p id="progressMessage" class="muted"></p>
       <div class="bar"><div id="barFill" class="fill"></div></div>
-      <p class="muted small">大型城市的数据有几百 MB，请稍等片刻。</p>
+      <p class="muted small">大型城市快照通常有数百 MB，请稍等片刻。</p>
     </div>
   </div>
 

@@ -1,134 +1,371 @@
-/* Android WebView only: keep the map visible around the floating controls. */
+/* Android WebView bespoke mobile layout (loaded last after insights.css & export.css). */
+
 @media (max-width: 700px) {
+  /* Grounded Apple/Amap-style bottom sheet */
   .panel {
-    inset: auto 8px 56px !important;
-    width: auto !important;
-    height: 44dvh !important;
-    max-height: calc(100dvh - 126px) !important;
-    padding: 10px 12px 12px !important;
-    border-radius: 14px 14px 12px 12px !important;
-    box-shadow: 0 -8px 28px rgba(31, 51, 47, .18) !important;
-    z-index: 21 !important;
+    inset: auto 0 0 0;
+    width: 100%;
+    height: 46dvh;
+    max-height: calc(100dvh - 68px);
+    padding: 38px 16px max(18px, env(safe-area-inset-bottom, 18px));
+    border: 0;
+    border-top: 1px solid #cfdbd3;
+    border-radius: 22px 22px 0 0;
+    background: rgba(255, 253, 249, .97);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 -10px 36px rgba(19, 44, 34, .22);
+    z-index: 24;
   }
 
   .panel[data-skylens-sheet="half"] {
-    height: 44dvh !important;
+    height: 46dvh;
   }
 
   .panel[data-skylens-sheet="full"] {
-    height: 76dvh !important;
+    height: 80dvh;
+  }
+
+  /* Compact mobile header so tools + search appear above the fold */
+  .panel-header {
+    padding-right: 0;
+  }
+
+  .eyebrow {
+    display: none;
   }
 
   .panel h1 {
-    margin: 5px 0 3px !important;
-    font-size: 20px !important;
-    line-height: 1.08 !important;
+    margin: 0 0 2px;
+    font-size: 19px;
+    line-height: 1.15;
+    letter-spacing: -.025em;
+    color: #1b3a2e;
   }
 
-  .panel p { font-size: 11px !important; line-height: 1.3 !important; }
-  .eyebrow { font-size: 8px !important; letter-spacing: .08em !important; }
+  .panel-header > p {
+    display: none;
+  }
+
+  .panel p {
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
 
   .language-switch {
-    gap: 1px !important;
-    margin-top: 8px !important;
-    padding: 2px !important;
+    display: inline-flex;
+    gap: 2px;
+    margin-top: 8px;
+    padding: 3px;
+    border-radius: 10px;
+    background: #eef4f0;
+    border-color: #dce6df;
   }
 
   .language-switch button {
-    min-height: 25px !important;
-    padding: 3px 6px !important;
-    font-size: 11px !important;
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-size: 12px;
   }
 
+  .language-switch button[aria-pressed="true"] {
+    background: #fffdf9;
+    color: #1d573f;
+    box-shadow: 0 1px 4px rgba(24, 52, 40, .14);
+  }
+
+  /* Touch-friendly directions & search */
   .directions-open {
-    margin-top: 8px !important;
-    padding: 6px 9px !important;
-    font-size: 12px !important;
+    width: 100%;
+    margin-top: 10px;
+    min-height: 40px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    border-color: #84b89c;
+    background: linear-gradient(180deg, #edf6f0, #e3f0e8);
+    color: #1c533c;
+    font-size: 13.5px;
   }
 
-  .search { margin-top: 9px !important; }
-  .search label { margin-bottom: 4px !important; font-size: 11px !important; }
-  .search input { padding: 8px 10px !important; font-size: 12px !important; }
+  .search {
+    margin-top: 10px;
+  }
+
+  .search label {
+    margin-bottom: 5px;
+    font-size: 12px;
+    color: #4f675c;
+  }
+
+  .search input {
+    min-height: 42px;
+    padding: 10px 12px;
+    border: 1px solid #c5d5cb;
+    border-radius: 11px;
+    font-size: 14px;
+  }
+
+  .search input:focus {
+    outline: none;
+    border-color: #2b7b59;
+    box-shadow: 0 0 0 3px rgba(43, 123, 89, .15);
+  }
+
+  .search-results {
+    border-radius: 11px;
+    border-color: #dce6df;
+  }
+
+  .search-results button {
+    padding: 11px 12px;
+    min-height: 44px;
+  }
+
+  /* Object detail inside mobile sheet */
+  .detail {
+    margin: 14px -16px 0;
+    padding: 16px;
+    border-top-color: #e1eae4;
+    border-bottom-color: #e1eae4;
+    background: #ffffff;
+  }
+
+  .detail-kind {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ebf5ee;
+    color: #256447;
+    font-size: 11px;
+  }
+
+  .detail h2 {
+    font-size: 20px;
+    margin: 7px 32px 6px 0;
+    color: #1a382c;
+  }
+
+  .detail-close {
+    top: 12px;
+    right: 12px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 999px;
+    background: #eef4f0;
+    color: #365246;
+    font-size: 21px;
+  }
+
+  .detail-directions button {
+    flex: 1;
+    min-height: 40px;
+    border-radius: 10px;
+    border-color: #c5d5cb;
+    background: #f7fbf8;
+    color: #204c39;
+    font-size: 13px;
+  }
+
+  .directions-submit {
+    min-height: 44px;
+    border-radius: 11px;
+    background: #23684c;
+    font-size: 14px;
+  }
+
+  .directions-card {
+    border-radius: 12px;
+    padding: 13px;
+  }
+
+  .route-strategy-list button {
+    min-height: 42px;
+    padding: 9px 12px;
+  }
+
+  .counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+
+  .counts div {
+    padding: 8px 9px;
+    border-radius: 10px;
+    background: #f5f9f6;
+    border: 1px solid #e3ece6;
+  }
+
+  .counts strong {
+    font-size: 16px;
+    color: #1c3a2e;
+    font-variant-numeric: tabular-nums;
+  }
 
   .sidebar-toggle {
-    display: none !important;
+    display: none;
   }
 
+  /* Top-left snapshot status chip (auto-hides after 6s) */
   .snapshot-info {
-    top: 8px !important;
-    right: 54px !important;
-    bottom: auto !important;
-    max-width: 145px !important;
-    padding: 5px 7px !important;
-    font-size: 9px !important;
-  }
-
-  .snapshot-info strong { font-size: 9px !important; }
-  .snapshot-info.skylens-snapshot-autohide {
-    opacity: 0 !important;
-    transform: translateY(-4px);
-    pointer-events: none;
+    top: max(14px, env(safe-area-inset-top, 14px));
+    left: 10px;
+    right: auto;
+    bottom: auto;
+    max-width: min(210px, calc(100vw - 80px));
+    padding: 7px 10px;
+    border: 1px solid rgba(195, 210, 201, .9);
+    border-radius: 12px;
+    background: rgba(255, 253, 249, .92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 4px 16px rgba(21, 48, 37, .12);
+    font-size: 11px;
     transition: opacity .35s ease, transform .35s ease;
   }
 
-  .map-layer-controls { right: 56px !important; bottom: 10px !important; }
-  .map-layer-buttons { height: 40px !important; }
-  .map-layer-buttons button { padding: 0 7px !important; font-size: 10px !important; }
-
-  .maplibregl-ctrl-bottom-right { right: 8px !important; bottom: 10px !important; }
-  .maplibregl-ctrl-group button { width: 30px !important; height: 30px !important; }
-
-  .map-layer-menu {
-    right: -46px !important;
-    width: min(270px, calc(100vw - 20px)) !important;
-    max-height: 42dvh !important;
-    padding: 10px !important;
+  .snapshot-info strong {
+    font-size: 11.5px;
   }
 
-  #skylens-insights-button {
-    top: auto !important;
-    right: 10px !important;
-    bottom: 108px !important;
-    padding: 6px 9px !important;
-    font-size: 11px !important;
+  .snapshot-info.skylens-snapshot-autohide {
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
   }
 
-  #skylens-high-detail-button {
-    top: auto !important;
-    right: 110px !important;
-    bottom: 108px !important;
-    padding: 6px 8px !important;
-    font-size: 10px !important;
-    white-space: nowrap;
+  /* Top-right vertical frosted icon rail (3D / Terrain / Export) */
+  .sk-map-dock {
+    top: max(14px, env(safe-area-inset-top, 14px));
+    right: 10px;
+    bottom: auto;
+    box-shadow: 0 6px 22px rgba(20, 48, 37, .17), 0 1px 2px rgba(20, 48, 37, .07);
   }
 
+  .sk-export-trigger {
+    width: 50px;
+    height: 48px;
+  }
 
+  .sk-terrain-legend {
+    top: max(14px, env(safe-area-inset-top, 14px));
+    left: 10px;
+    right: auto;
+    bottom: auto;
+    max-width: min(200px, calc(100vw - 80px));
+  }
+
+  /* Bottom-right touch-friendly MapLibre zoom control */
+  .maplibregl-ctrl-bottom-right {
+    right: 10px;
+    bottom: max(18px, env(safe-area-inset-bottom, 18px));
+  }
+
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+    margin: 0;
+  }
+
+  .maplibregl-ctrl-group {
+    border-radius: 13px;
+    border: 1px solid rgba(190, 206, 197, .9);
+    background: rgba(255, 253, 249, .93);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 6px 20px rgba(20, 48, 37, .16);
+    overflow: hidden;
+  }
+
+  .maplibregl-ctrl-group button {
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Full-width readable City Statistics bottom sheet */
   #skylens-insights-panel {
-    top: auto !important;
-    right: 8px !important;
-    bottom: 154px !important;
-    width: min(320px, calc(100vw - 20px)) !important;
-    max-height: 38dvh !important;
-    padding: 9px !important;
-    font-size: 10px !important;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: min(78dvh, calc(100dvh - 172px));
+    padding: 0 16px max(24px, env(safe-area-inset-bottom, 24px));
+    border-radius: 22px 22px 0 0;
+    font-size: 13px;
+    z-index: 36;
   }
 
   .skylens-insights-head {
-    top: -9px !important;
-    margin: -9px 0 6px !important;
-    padding: 8px 0 5px !important;
+    position: sticky;
+    top: 0;
+    margin: 0 -16px 12px;
+    padding: 16px 16px 12px;
   }
 
-  .skylens-insights-title { font-size: 14px !important; }
-  .skylens-insights-subtitle { font-size: 9px !important; }
-  .skylens-insights-grid { gap: 5px !important; margin-bottom: 7px !important; }
-  .skylens-insights-metric { padding: 5px 6px !important; }
-  .skylens-insights-label { font-size: 9px !important; }
-  .skylens-insights-value { margin-top: 2px !important; font-size: 11px !important; }
-  .skylens-insights-section { margin: 8px 0 4px !important; font-size: 11px !important; }
+  .skylens-insights-head::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: #c1cfc7;
+    transform: translateX(-50%);
+  }
+
+  .skylens-insights-close {
+    min-height: 34px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+  }
+
+  .skylens-insights-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .skylens-insights-metric {
+    padding: 10px 11px;
+  }
+
+  .skylens-insights-label {
+    font-size: 11px;
+  }
+
+  .skylens-insights-value {
+    margin-top: 3px;
+    font-size: 15.5px;
+  }
+
+  .skylens-insights-section {
+    margin: 15px 0 8px;
+    font-size: 14px;
+  }
+
   .skylens-insights-table th,
-  .skylens-insights-table td { padding: 4px 3px !important; font-size: 9px !important; }
-  .skylens-insights-note { margin-top: 6px !important; font-size: 9px !important; line-height: 1.4 !important; }
-  .skylens-insights-status { padding: 6px 2px !important; font-size: 9px !important; }
-  .skylens-insights-action { padding: 5px 8px !important; font-size: 10px !important; }
+  .skylens-insights-table td {
+    padding: 9px 7px;
+    font-size: 12px;
+  }
+
+  .skylens-insights-note {
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  /* Keep side-tools layer menu spacious on mobile */
+  .skylens-side-tools .map-layer-buttons button,
+  #skylens-side-tools #skylens-insights-button {
+    height: 40px;
+    font-size: 12.5px !important;
+  }
+
+  .layer-row {
+    min-height: 44px;
+    padding: 6px 4px;
+  }
 }

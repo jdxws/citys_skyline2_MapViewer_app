@@ -1,0 +1,17 @@
+Copyright (C) 2026 SKYLENS Atlas contributors.
+Based on SKYLENS MAPS, Copyright (C) 2026 SKYLENS MAPS.
+
+Unless otherwise noted, SKYLENS Atlas source code, documentation, and artwork
+in this repository are licensed under the GNU General Public License, version 3
+only (GPL-3.0-only). See LICENSE.txt for the complete terms.
+
+Project repository: https://github.com/jdxws/citys_skyline2_MapViewer_app
+Upstream SKYLENS MAPS repository: https://github.com/ganjanggejang/skylens-maps
+
+Third-party components retain their own copyright and license terms. Bundled
+web app dependency notices are in Properties/THIRD_PARTY_NOTICES.txt in the
+source tree and THIRD_PARTY_NOTICES.txt in the release package. City statistics
+export helpers derived from CSLModernMap-CodeMod are licensed under the MIT
+License (see Export/CSLModernMap-LICENSE.txt). Carto is a separate required mod
+and is not included in SKYLENS Atlas. User-exported city data is not part of
+this repository or this license grant.

@@ -1,10 +1,10 @@
 import { exportStyle, validateSize, routeKey, squareSvg } from './export-model.mjs'
 
 export async function snapshotSession() {
-  const response = await fetch('/session.json')
+  const response = await fetch(new URL('session.json', document.baseURI), { cache: 'no-store' })
   if (!response.ok) throw new Error('无法读取当前地图快照')
   const session = await response.json()
-  return { ...session, root: new URL(session.dataRoot, location.href) }
+  return { ...session, root: new URL(session.dataRoot, document.baseURI) }
 }
 
 export async function readSnapshot(root, file, signal) {
@@ -16,11 +16,23 @@ export async function readSnapshot(root, file, signal) {
 const pngBlob = canvas => new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('图片编码失败，请降低分辨率')), 'image/png'))
 const abortError = () => new DOMException('已取消导出', 'AbortError')
 
+async function waitForMapStyle(map, signal, progress) {
+  if (map.isStyleLoaded()) return
+  progress('正在等待当前地图图层加载…')
+  const deadline = Date.now() + 12000
+  while (!map.isStyleLoaded()) {
+    if (signal?.aborted) throw abortError()
+    if (Date.now() >= deadline) throw new Error('当前地图图层尚未加载完成，请稍后再导出')
+    await new Promise(resolve => setTimeout(resolve, 80))
+  }
+}
+
 export async function renderMap(options, { signal, progress = () => {} } = {}) {
   const size = validateSize(options.size)
   const live = window.skylensMap
-  if (!live || !live.isStyleLoaded()) throw new Error('请等地图加载完成后再导出')
+  if (!live) throw new Error('请等地图加载完成后再导出')
   if (signal?.aborted) throw abortError()
+  await waitForMapStyle(live, signal, progress)
   const { root } = await snapshotSession()
   const style = exportStyle(live.getStyle(), options, root)
   if (options.routeKeys.length) {
@@ -42,8 +54,11 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
   let map
   try {
     progress('正在准备独立导出画布…')
+    const viewSize = Math.max(live.getCanvas().clientWidth, live.getCanvas().clientHeight)
+    const zoom = options.perspective && viewSize ? live.getZoom() + Math.log2(size / viewSize) : live.getZoom()
     map = new live.constructor({ container: host, style, interactive: false, attributionControl: false,
-      center: live.getCenter(), zoom: live.getZoom(), bearing: 0, pitch: 0, pixelRatio: 1,
+      center: live.getCenter(), zoom, bearing: options.perspective ? live.getBearing() : 0,
+      pitch: options.perspective ? live.getPitch() : 0, pixelRatio: 1,
       maxCanvasSize: [size, size], canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true } })
     const canvas = map.getCanvas()
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
@@ -70,7 +85,7 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
             bounds = [[b[0], b[1]], [b[2], b[3]]]
           }
           progress('正在渲染图层和线路…')
-          map.fitBounds(bounds, { padding: Math.round(size * .035), duration: 0 })
+          if (!options.perspective) map.fitBounds(bounds, { padding: Math.round(size * .035), duration: 0 })
           map.once('idle', () => finish())
           map.triggerRepaint()
         } catch (error) { finish(error) }

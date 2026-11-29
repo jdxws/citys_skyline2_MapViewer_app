@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release</Configurations>
+    <AssemblyName>SkylensAtlas</AssemblyName>
+    <RootNamespace>SkylensAtlas</RootNamespace>
+    <Version>0.1.8</Version>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <PublishConfigurationPath>Properties\PublishConfiguration.xml</PublishConfigurationPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);web\**</DefaultItemExcludes>
+    <SkylensAtlasGamePath Condition="'$(SkylensAtlasGamePath)' == '' and '$(CSII_INSTALLATIONPATH)' != ''">$(CSII_INSTALLATIONPATH)</SkylensAtlasGamePath>
+    <SkylensAtlasGamePath Condition="'$(SkylensAtlasGamePath)' == '' and Exists('D:\steam\steamapps\common\Cities Skylines II\Cities2_Data\Managed\Game.dll')">D:\steam\steamapps\common\Cities Skylines II</SkylensAtlasGamePath>
+    <SkylensAtlasGamePath Condition="'$(SkylensAtlasGamePath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Cities Skylines II</SkylensAtlasGamePath>
+    <SkylensAtlasToolPath Condition="'$(SkylensAtlasToolPath)' == ''">$(SkylensAtlasGamePath)\Cities2_Data\Content\Game\.ModdingToolchain</SkylensAtlasToolPath>
+    <TargetFramework Condition="'$(SkylensAtlasCompileOnly)' == 'true'">net48</TargetFramework>
+    <LangVersion Condition="'$(SkylensAtlasCompileOnly)' == 'true'">9.0</LangVersion>
+  </PropertyGroup>
+
+  <Import Project="$(SkylensAtlasToolPath)\Mod.props" Condition="'$(SkylensAtlasCompileOnly)' != 'true'" />
+  <Import Project="$(SkylensAtlasToolPath)\Mod.targets" Condition="'$(SkylensAtlasCompileOnly)' != 'true'" />
+
+  <ItemGroup>
+    <Reference Include="Game" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Game.dll" />
+    <Reference Include="Colossal.Core" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Core.dll" />
+    <Reference Include="Colossal.Mathematics" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Mathematics.dll" />
+    <Reference Include="Colossal.Logging" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Logging.dll" />
+    <Reference Include="Colossal.IO.AssetDatabase" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.IO.AssetDatabase.dll" />
+    <Reference Include="Colossal.UI" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.UI.dll" />
+    <Reference Include="Colossal.UI.Binding" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.UI.Binding.dll" />
+    <Reference Include="Colossal.Localization" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Localization.dll" />
+    <Reference Include="UnityEngine.CoreModule" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\UnityEngine.CoreModule.dll" />
+    <Reference Include="Unity.Entities" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Unity.Entities.dll" />
+    <Reference Include="Unity.Collections" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Unity.Collections.dll" />
+    <Reference Include="Unity.Mathematics" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Unity.Mathematics.dll" />
+    <Reference Include="Newtonsoft.Json" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Newtonsoft.Json.dll" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <Target Name="DeploySkylensAtlasWeb" BeforeTargets="DeployWIP" Condition="'$(SkylensAtlasCompileOnly)' != 'true'">
+    <ItemGroup>
+      <SkylensAtlasWebFiles Include="$(MSBuildProjectDirectory)\web\**\*.*" />
+      <SkylensAtlasDisallowedMjs Include="$(MSBuildProjectDirectory)\web\**\*.mjs" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\web\index.html')" Text="SKYLENS Atlas web app is missing. Run sync-web.ps1 before building." />
+    <Error Condition="'@(SkylensAtlasDisallowedMjs)' != ''" Text="Bundled web files must not use the .mjs extension because CS2 loads mod .mjs files as Cohtml UI modules. Run sync-web.ps1." />
+    <Copy SourceFiles="@(SkylensAtlasWebFiles)"
+          DestinationFiles="@(SkylensAtlasWebFiles->'$(OutDir)\web\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\RELEASE_NOTES.md;$(MSBuildProjectDirectory)\LICENSE.txt;$(MSBuildProjectDirectory)\COPYRIGHT.txt;$(MSBuildProjectDirectory)\Properties\THIRD_PARTY_NOTICES.txt;$(MSBuildProjectDirectory)\Export\CSLModernMap-LICENSE.txt"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Keep the official postprocess/deploy order; scope runtime fallback to
+       each tool's cmd.exe process rather than the whole Visual Studio process. -->
+  <Target Name="ConfigureSkylensAtlasPostProcessorRuntime" AfterTargets="ModPostProcessorConfig">
+    <PropertyGroup>
+      <ModPostProcessorArgs>set "DOTNET_ROLL_FORWARD=Major" &amp; $(ModPostProcessorArgs)</ModPostProcessorArgs>
+    </PropertyGroup>
+  </Target>
+  <Target Name="ConfigureSkylensAtlasPublisherRuntime" AfterTargets="ModPublisherConfig">
+    <PropertyGroup>
+      <ModPublisherArgs>set "DOTNET_ROLL_FORWARD=Major" &amp; $(ModPublisherArgs)</ModPublisherArgs>
+    </PropertyGroup>
+  </Target>
+</Project>

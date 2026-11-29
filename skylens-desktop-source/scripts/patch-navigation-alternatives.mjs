@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
+import { patchRoadTurnBundle, patchRoadTurnWorker } from './install-road-turn-routing.mjs'
 // 目标目录不存在（例如还没有打包出 Windows 版）时跳过，而不是直接报 ENOENT 崩溃
 const existing = list => list.filter(target => {
   if (existsSync(path.dirname(target))) return true
@@ -618,7 +619,7 @@ for(const target of existing(workerTargets)){
     'if(!journeys.length)return this.routeOne(origin,destination,"shortest-time");',
   )
   source=source.replace('version:6','version:7')
-  await writeFile(target,source)
+  await writeFile(target,patchRoadTurnWorker(source))
   console.log(path.relative(projectRoot,target)+': navigation routes updated')
 }
 
@@ -703,6 +704,7 @@ for(const target of existing(bundleTargets)){
     )
   }
   source=source.replace('const Np={version:6}','const Np={version:7}')
+  source=patchRoadTurnBundle(source)
   source=dedupeStringPropertyObject(source,'qR={','},ZR={','Korean labels')
   source=dedupeStringPropertyObject(source,'ZR={','},ZH={','English labels')
   source=dedupeStringPropertyObject(source,'ZH={','},HR={','Chinese labels')

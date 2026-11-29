@@ -2,6 +2,7 @@
 import { readFile, writeFile, readdir, copyFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { installRoadTurnRouting } from './install-road-turn-routing.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export function browserMetroSource(source) {
@@ -20,6 +21,7 @@ export async function installMapExport(target) {
   for (const name of await readdir(path.join(root, 'web-export'))) {
     await copyFile(path.join(root, 'web-export', name), path.join(target, 'export', name))
   }
+  await copyFile(path.join(root, 'node_modules/proj4/dist/proj4.js'), path.join(target, 'export/proj4.js'))
   const core = browserMetroSource(await readFile(path.join(root, 'scripts/generate-metro-map.mjs'), 'utf8'))
   await writeFile(path.join(target, 'export/metro-core.mjs'), core)
   const assets = path.join(target, 'assets')
@@ -31,14 +33,22 @@ export async function installMapExport(target) {
     const anchor = 's(oe.map),h("ready")'
     if (source.split(anchor).length !== 2) throw new Error('找不到唯一的地图初始化位置，未修改网页包')
     source = source.replace(anchor, `${mark}window.skylensMap=oe.map,window.dispatchEvent(new Event("skylens:map-ready")),${anchor}`)
-    await writeFile(path.join(assets, bundle), source)
   }
+  if (!source.includes('window.skylensRegisterProtocol=')) {
+    const registry = source.match(/\b([\w$]+)=\{[^{}]*REGISTERED_PROTOCOLS:\{\},WORKER_URL:/)?.[1]
+    if (!registry) throw new Error('找不到内置 MapLibre 的协议注册表')
+    source = source.replace(mark, `${mark}window.skylensRegisterProtocol=(name,handler)=>{${registry}.REGISTERED_PROTOCOLS[name]=handler},`)
+  }
+  source = await installRoadTurnRouting(target, source)
+  await writeFile(path.join(assets, bundle), source)
   const htmlFile = path.join(target, 'index.html')
   let html = await readFile(htmlFile, 'utf8')
   if (!html.includes('./export/export-ui.mjs')) {
     html = html.replace('</head>', '  <link rel="stylesheet" href="./export/export.css">\n  <script type="module" src="./export/export-ui.mjs"></script>\n</head>')
-    await writeFile(htmlFile, html)
   }
+  if (!html.includes('./export/snapshot-3d.mjs'))
+    html = html.replace('</head>', '  <script type="module" src="./export/snapshot-3d.mjs"></script>\n</head>')
+  await writeFile(htmlFile, html)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

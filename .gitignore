@@ -5,6 +5,8 @@
 **/.gradle/
 **/.idea/
 **/local.properties
+skylens-atlas-mod/bin/
+skylens-atlas-mod/obj/
 *.iml
 *.log
 

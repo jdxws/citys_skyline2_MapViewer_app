@@ -1,4 +1,4 @@
-export const GROUPS = ['water', 'parks', 'buildings', 'roads', 'tracks', 'paths', 'waterways', 'districts', 'pois', 'stops', 'labels']
+export const GROUPS = ['terrain', 'water', 'parks', 'buildings', 'roads', 'tracks', 'paths', 'waterways', 'districts', 'pois', 'stops', 'labels']
 export const routeKey = p => `${p.Transport ?? ''}|${p.Route ?? ''}|${p.Name ?? ''}`
 export const isSubway = feature => feature.properties?.Transport === 'Subway' && feature.geometry?.type === 'LineString'
 
@@ -10,6 +10,7 @@ export function validateSize(value, max = 8192) {
 
 export function layerGroup(layer) {
   const id = layer.id
+  if (id === 'skylens-topography') return 'terrain'
   if (/^(selected-|hover-|directions-|routing-|navigation-|route-highlight)/.test(id) || /-(hover|pressed)$/.test(id)) return null
   if (id.startsWith('transport-')) return id.endsWith('-route') ? 'routes' : 'stops'
   if (layer.type === 'symbol' && layer.layout?.['text-field']) return 'labels'
@@ -25,11 +26,17 @@ export function layerGroup(layer) {
   return null
 }
 
-export function exportStyle(original, { groups, routeKeys }, dataRoot) {
+export function exportStyle(original, { groups, routeKeys, perspective = false }, dataRoot) {
   const enabled = new Set(groups), selected = new Set(routeKeys)
   const style = structuredClone(original)
+  if (!perspective) {
+    delete style.terrain
+    delete style.sky
+    delete style.light
+  }
   style.layers = style.layers.filter(layer => {
     if (layer.type === 'background') return true
+    if (layer.id === 'skylens-3d-buildings' && !perspective) return false
     const group = layerGroup(layer)
     if (group === 'routes') {
       if (!selected.size) return false
@@ -50,6 +57,7 @@ export function exportStyle(original, { groups, routeKeys }, dataRoot) {
     return true
   })
   const used = new Set(style.layers.map(layer => layer.source).filter(Boolean))
+  if (style.terrain?.source) used.add(style.terrain.source)
   for (const id of Object.keys(style.sources)) if (!used.has(id)) delete style.sources[id]
   // The live water source contains a decoded image; provide its offline URL to the new map.
   if (style.sources.water?.type === 'image') style.sources.water.url = new URL('water-mask.png', dataRoot).href

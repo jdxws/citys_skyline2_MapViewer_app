@@ -181,7 +181,7 @@ public final class Importer {
         if (!found.isEmpty()) {
             throw new ImportException("这是未处理的原始 exported_files（缺少 manifest.json 和 water-mask.png）。"
                     + "请先在电脑版 SKYLENS Desktop 里导入，再把电脑版地图库中的快照文件夹打成 ZIP 传到手机，"
-                    + "或直接导入游戏生成的快照（ModsData/CityMap/snapshots）。");
+                    + "或直接导入游戏生成的快照（ModsData/SkylensAtlas/snapshots 或 ModsData/CityMap/snapshots）。");
         }
         throw new ImportException("没有找到地图快照。所选内容里需要有 GeoJSON 文件夹，并且同级有 manifest.json 和 water-mask.png。");
     }

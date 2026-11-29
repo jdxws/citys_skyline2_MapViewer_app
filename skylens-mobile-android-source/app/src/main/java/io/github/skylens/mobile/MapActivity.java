@@ -5,12 +5,18 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.Base64;
 import android.util.Log;
-import android.view.View;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -22,17 +28,19 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.FileOutputStream;
 import java.io.OutputStream;
-import android.util.Base64;
-import org.json.JSONObject;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +63,9 @@ public class MapActivity extends Activity {
     private WebView web;
     private MapRouter router;
     private File dataDir;
+    private String mapName = "";
+    private View loadingOverlay;
+    private boolean loadingDismissed;
     private final ExportFiles exportFiles = new ExportFiles();
     private static final int SAVE_EXPORT = 1201;
 
@@ -80,7 +91,8 @@ public class MapActivity extends Activity {
                     }
                 }
             }, library.dataDir(id));
-            setTitle(entry.name);
+            mapName = entry.name != null ? entry.name : "";
+            setTitle(mapName);
             dataDir = library.dataDir(id);
         } catch (IOException | RuntimeException e) {
             Toast.makeText(this, "无法打开地图：" + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -90,13 +102,13 @@ public class MapActivity extends Activity {
 
         final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(0xE9, 0xEC, 0xE8));
-        final ProgressBar spinner = new ProgressBar(this);
-        root.addView(spinner, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        loadingOverlay = buildLoadingOverlay(mapName);
+        root.addView(loadingOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
         // 之前导入的地图没有地铁出入口表，首次打开时补生成。要解析十几 MB 的 JSON，不能放在界面线程里
-        //（会卡住甚至触发 ANR），所以放到后台线程，生成期间显示加载圈；失败（包括内存不足）都只记日志，照常打开地图。
+        //（会卡住甚至触发 ANR），所以放到后台线程，生成期间显示加载卡片；失败（包括内存不足）都只记日志，照常打开地图。
         final File snapshot = dataDir;
         new Thread(new Runnable() {
             @Override public void run() {
@@ -107,14 +119,79 @@ public class MapActivity extends Activity {
                 }
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        if (!isFinishing() && !isDestroyed()) showMap(root, spinner);
+                        if (!isFinishing() && !isDestroyed()) showMap(root);
                     }
                 });
             }
         }, "skylens-entrances").start();
     }
 
-    private void showMap(FrameLayout root, View spinner) {
+    private View buildLoadingOverlay(String title) {
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setBackgroundColor(0xFFE9ECE8);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(26), dp(24), dp(26), dp(22));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFDF9);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), 0xFFD2DDD5);
+        card.setBackground(bg);
+        card.setElevation(dp(6));
+
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(0xFF246C4F));
+        LinearLayout.LayoutParams spinParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+        spinParams.bottomMargin = dp(14);
+        card.addView(spinner, spinParams);
+
+        TextView city = new TextView(this);
+        city.setText(title.isEmpty() ? "正在打开地图" : title);
+        city.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        city.setTextColor(0xFF1C3A2E);
+        city.setTypeface(Typeface.DEFAULT_BOLD);
+        city.setSingleLine(true);
+        city.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(city);
+
+        TextView hint = new TextView(this);
+        hint.setText("正在加载离线地图与交通索引…");
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        hint.setTextColor(0xFF5D7368);
+        hint.setPadding(0, dp(5), 0, 0);
+        card.addView(hint);
+
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        cardParams.leftMargin = dp(28);
+        cardParams.rightMargin = dp(28);
+        scrim.addView(card, cardParams);
+        return scrim;
+    }
+
+    private void dismissLoading() {
+        if (loadingDismissed || loadingOverlay == null) return;
+        loadingDismissed = true;
+        final View overlay = loadingOverlay;
+        overlay.animate()
+                .alpha(0f)
+                .setDuration(220)
+                .withEndAction(() -> {
+                    ViewGroup parent = (ViewGroup) overlay.getParent();
+                    if (parent != null) parent.removeView(overlay);
+                    loadingOverlay = null;
+                })
+                .start();
+    }
+
+    private int dp(float value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
+    }
+
+    private void showMap(FrameLayout root) {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true); // 调试版可在电脑 Chrome 的 chrome://inspect 里查看
         }
@@ -130,9 +207,13 @@ public class MapActivity extends Activity {
                 return true;
             }
         });
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.removeView(spinner);
+        // 将 WebView 放在加载卡片下方，待页面首帧完成再柔和淡出加载卡片
+        root.addView(web, 0, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl("https://" + HOST + "/");
+        root.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) dismissLoading();
+        }, 1200);
     }
 
     private static void configure(WebSettings s) {
@@ -149,6 +230,12 @@ public class MapActivity extends Activity {
     }
 
     private final class LocalClient extends WebViewClient {
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            dismissLoading();
+        }
+
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();

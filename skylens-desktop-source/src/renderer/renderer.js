@@ -29,18 +29,24 @@ function showProgress({ fraction, message }) {
   $('overlay').classList.remove('hidden')
   $('progressMessage').textContent = message ?? ''
   const fill = $('barFill')
+  const pct = $('progressPct')
   if (typeof fraction === 'number') {
+    const percent = Math.round(Math.min(1, Math.max(0, fraction)) * 100)
     fill.classList.remove('indeterminate')
-    fill.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`
+    fill.style.width = `${percent}%`
+    if (pct) pct.textContent = `${percent}%`
   } else {
     fill.classList.add('indeterminate')
     fill.style.width = ''
+    if (pct) pct.textContent = ''
   }
 }
 
 function hideProgress() {
   $('overlay').classList.add('hidden')
   $('barFill').style.width = '0%'
+  const pct = $('progressPct')
+  if (pct) pct.textContent = ''
 }
 
 // ------------------------------------------------------------ 地图列表
@@ -52,11 +58,11 @@ function element(tag, className, text) {
   return el
 }
 
-function statSpan(label, value) {
+function statTile(label, value) {
   if (typeof value !== 'number') return null
-  const span = element('span')
-  span.append(`${label} `, element('b', '', numberFormat.format(value)))
-  return span
+  const tile = element('div', 'stat-tile')
+  tile.append(element('span', '', label), element('b', '', numberFormat.format(value)))
+  return tile
 }
 
 function button(label, className, handler) {
@@ -69,39 +75,52 @@ function button(label, className, handler) {
 function renderMap(entry) {
   const item = element('article', 'item')
 
-  const info = element('div')
+  const head = element('div', 'item-head')
   const title = element('div', 'item-title')
-  title.append(element('span', 'name', entry.name))
+  const nameSpan = element('span', 'name', entry.name)
+  nameSpan.title = entry.name
+  title.append(nameSpan)
   if (entry.open) title.append(element('span', 'badge', '已打开'))
-  info.append(title)
+  head.append(title)
+  const sizeText = formatBytes(entry.bytes)
+  if (sizeText) head.append(element('span', 'size-chip', sizeText))
+  item.append(head)
 
   const stats = element('div', 'item-stats')
   for (const node of [
-    statSpan('建筑', entry.stats?.buildings), statSpan('道路', entry.stats?.roads),
-    statSpan('兴趣点', entry.stats?.pois), statSpan('线路', entry.stats?.routes),
+    statTile('建筑', entry.stats?.buildings),
+    statTile('道路', entry.stats?.roads),
+    statTile('兴趣点', entry.stats?.pois),
+    statTile('线路', entry.stats?.routes),
   ]) if (node) stats.append(node)
-  if (stats.childElementCount) info.append(stats)
+  if (stats.childElementCount) item.append(stats)
 
-  info.append(element('div', 'item-meta',
-    `${formatBytes(entry.bytes)} · 导入于 ${dateFormat.format(new Date(entry.importedAt))} · ID ${entry.id}`))
+  const meta = element('div', 'item-meta')
+  meta.append(
+    element('span', '', `导入于 ${dateFormat.format(new Date(entry.importedAt))}`),
+    element('span', 'item-id', `ID ${entry.id}`),
+  )
+  item.append(meta)
 
   const actions = element('div', 'item-actions')
-  actions.append(
-    button('打开', 'primary', async el => {
-      el.disabled = true
-      el.textContent = '正在打开…'
-      const result = await api.open(entry.id)
-      if (result.error) toast(result.error, true)
-      await refresh()
-    }),
-    button('重命名', '', async () => {
+  const openBtn = button(entry.open ? '切换到窗口' : '打开地图', 'primary', async el => {
+    el.disabled = true
+    el.textContent = '正在打开…'
+    const result = await api.open(entry.id)
+    if (result.error) toast(result.error, true)
+    await refresh()
+  })
+
+  const secondary = element('div', 'item-actions-secondary')
+  secondary.append(
+    button('重命名', 'ghost', async () => {
       const name = await askName(entry.name)
       if (name === null) return
       const result = await api.rename(entry.id, name)
       if (result.error) toast(result.error, true)
       await refresh()
     }),
-    button('打开文件夹', '', async () => {
+    button('打开目录', 'ghost', async () => {
       const result = await api.reveal(entry.id)
       if (result.error) toast(result.error, true)
     }),
@@ -112,7 +131,8 @@ function renderMap(entry) {
     }),
   )
 
-  item.append(info, actions)
+  actions.append(openBtn, secondary)
+  item.append(actions)
   item.addEventListener('dblclick', () => api.open(entry.id).then(result => result.error ? toast(result.error, true) : refresh()))
   return item
 }
@@ -121,8 +141,12 @@ async function refresh() {
   const maps = await api.list()
   const list = $('list')
   list.replaceChildren(...maps.map(renderMap))
-  $('empty').classList.toggle('hidden', maps.length > 0)
-  $('count').textContent = maps.length ? `${maps.length} 张` : ''
+  const hasMaps = maps.length > 0
+  document.body.classList.toggle('has-maps', hasMaps)
+  $('empty').classList.toggle('hidden', hasMaps)
+  const count = $('count')
+  count.textContent = hasMaps ? `${maps.length} 张` : ''
+  count.classList.toggle('hidden', !hasMaps)
 }
 
 // ------------------------------------------------------------ 重命名
@@ -169,6 +193,8 @@ api.onProgress(showProgress)
 api.onMenuPick(kind => runImport(() => api.pick(kind)))
 $('pickFolder').addEventListener('click', () => runImport(() => api.pick('folder')))
 $('pickZip').addEventListener('click', () => runImport(() => api.pick('zip')))
+$('topPickFolder')?.addEventListener('click', () => runImport(() => api.pick('folder')))
+$('topPickZip')?.addEventListener('click', () => runImport(() => api.pick('zip')))
 $('changeLibrary').addEventListener('click', async () => {
   if (busy) return
   busy = true
@@ -206,5 +232,12 @@ window.addEventListener('drop', event => {
 
 window.addEventListener('focus', () => { if (!busy) refresh() })
 
-api.info().then(info => { $('libraryDir').textContent = `地图库位置：${info.libraryDir}` })
+api.info().then(info => {
+  $('libraryDir').textContent = `地图库位置：${info.libraryDir}`
+  if (info.version) {
+    const badge = $('appVersion')
+    badge.textContent = `v${info.version}`
+    badge.classList.remove('hidden')
+  }
+})
 refresh()

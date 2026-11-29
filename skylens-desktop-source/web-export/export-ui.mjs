@@ -1,25 +1,60 @@
 import { GROUPS, routeKey, isSubway, validateSize } from './export-model.mjs'
 import { snapshotSession, readSnapshot, renderMap, renderMetro, saveExport } from './export-renderer.mjs'
 
-const labels = { water: '水体', parks: '公园与绿地', buildings: '建筑', roads: '道路', tracks: '铁路轨道', paths: '步道', waterways: '航道', districts: '行政区', pois: '设施图标', stops: '交通站点', labels: '文字标注' }
+const labels = { terrain: '地形设色与等高线', water: '水体', parks: '公园与绿地', buildings: '建筑', roads: '道路', tracks: '铁路轨道', paths: '步道', waterways: '航道', districts: '行政区', pois: '设施图标', stops: '交通站点', labels: '文字标注' }
 const modes = { Bus: '公交', Train: '火车', Tram: '有轨电车', Subway: '地铁', Ship: '船舶', Ferry: '渡轮', Airplane: '航空' }
+const ICON_EXPORT = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2v9.2"/><path d="m6.5 9.2 3.5 3.5 3.5-3.5"/><path d="M3.5 14.2v1.6a1.2 1.2 0 0 0 1.2 1.2h10.6a1.2 1.2 0 0 0 1.2-1.2v-1.6"/></svg>'
+
 const element = (tag, text, className) => { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node }
-const trigger = element('button', '导出图片', 'sk-export-trigger')
+const langCode = () => (document.documentElement.lang || 'zh').split('-')[0]
+const localized = (zh, en, ko) => ({ zh, en, ko })[langCode()] ?? en
+
+function ensureDock() {
+  let dock = document.getElementById('sk-map-dock')
+  if (!dock) {
+    dock = document.createElement('div')
+    dock.id = 'sk-map-dock'
+    dock.className = 'sk-map-dock'
+    dock.setAttribute('role', 'toolbar')
+    document.body.append(dock)
+  }
+  return dock
+}
+
+const trigger = element('button', '', 'sk-export-trigger sk-export-action')
 trigger.type = 'button'; trigger.disabled = !window.skylensMap
+const triggerIcon = element('span', '', 'sk-btn-ico')
+triggerIcon.setAttribute('aria-hidden', 'true')
+triggerIcon.innerHTML = ICON_EXPORT
+const triggerLabel = element('span', '', 'sk-btn-label')
+const triggerShort = element('span', '', 'sk-btn-short')
+trigger.append(triggerIcon, triggerLabel, triggerShort)
+const updateTriggerLabel = () => {
+  const full = localized('导出图片', 'Export', '내보내기')
+  const short = localized('导出', 'Export', '저장')
+  triggerLabel.textContent = full
+  triggerShort.textContent = short
+  trigger.setAttribute('aria-label', full)
+  trigger.title = full
+}
+updateTriggerLabel()
+new MutationObserver(updateTriggerLabel).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
 window.addEventListener('skylens:map-ready', () => { trigger.disabled = false })
-document.body.append(trigger)
+ensureDock().append(trigger)
 let current = null
 
 async function openExport() {
   if (current) return
   const dialog = element('dialog', '', 'sk-export-dialog')
   dialog.innerHTML = `
-    <header><div><h2>导出地图</h2><p>方形画布 · 本地生成</p></div><button type="button" data-action="close" aria-label="关闭导出面板">×</button></header>
+    <header><div class="sk-export-title"><h2>导出地图</h2><p class="sk-export-sub">方形画布 · 本地离线生成</p></div><button type="button" data-action="close" aria-label="关闭导出面板">×</button></header>
     <div class="sk-export-body"><form class="sk-export-options">
-      <label>导出内容<select name="kind"><option value="map">城市地图</option><option value="metro">地铁线路示意图</option></select></label>
-      <label>方形分辨率<select name="preset"><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option><option value="custom">自定义</option></select></label>
-      <label data-custom hidden>边长（像素）<input name="size" type="number" min="256" max="8192" step="1" value="2048"></label>
-      <div data-map><label>导出范围<select name="extent"><option value="view">当前视野（完整包含）</option><option value="city">全城道路范围</option></select></label>
+      <div class="sk-export-group">
+        <label>导出内容<select name="kind"><option value="map">城市地图</option><option value="metro">地铁线路示意图</option></select></label>
+        <label>方形分辨率<select name="preset"><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option><option value="custom">自定义</option></select></label>
+        <label data-custom hidden>边长（像素）<input name="size" type="number" min="256" max="8192" step="1" value="2048"></label>
+      </div>
+      <div data-map><label>导出范围<select name="extent"><option value="view">当前视野（完整包含）</option><option value="city">全城道路范围</option><option value="3d">当前 3D 视角</option></select></label>
       <fieldset><legend>地图图层</legend><div class="sk-export-checks" data-groups></div></fieldset></div>
       <div data-metro hidden><label>文件格式<select name="format"><option value="png">PNG 图片</option><option value="svg">SVG 矢量图</option></select></label>
       <label>布局质量<select name="quality"><option value="standard">标准（更快）</option><option value="detailed">精细</option></select></label>
@@ -33,6 +68,7 @@ async function openExport() {
     <footer><button type="button" data-action="cancel" hidden>取消生成</button><button type="button" data-action="generate" class="sk-export-primary">生成预览</button><button type="button" data-action="save" disabled>保存图片…</button></footer>`
   document.body.append(dialog); current = dialog
   const form = dialog.querySelector('form'), field = name => form.elements.namedItem(name)
+  field('extent').querySelector('[value="3d"]').hidden = window.skylensMap.getPitch() === 0
   const button = action => dialog.querySelector(`[data-action="${action}"]`)
   const status = dialog.querySelector('[data-status]'), img = dialog.querySelector('img')
   const message = text => { status.textContent = text }
@@ -44,7 +80,10 @@ async function openExport() {
   dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
   button('cancel').onclick = () => controller?.abort()
   const defaults = new Set(['water', 'parks', 'buildings', 'roads', 'tracks', 'paths', 'pois', 'labels'])
+  const topography = window.skylensMap.getLayer('skylens-topography')
+  if (topography) defaults.add('terrain')
   for (const key of GROUPS) {
+    if (key === 'terrain' && !topography) continue
     const label = element('label', '', 'sk-export-check'), input = document.createElement('input')
     input.type = 'checkbox'; input.name = 'groups'; input.value = key; input.checked = defaults.has(key)
     label.append(input, document.createTextNode(labels[key])); dialog.querySelector('[data-groups]').append(label)
@@ -78,7 +117,8 @@ async function openExport() {
   button('generate').onclick = async () => {
     controller = new AbortController(); clearPreview(); busy(true)
     try {
-      const options = { size: validateSize(field('size').value), extent: field('extent').value, format: field('format').value,
+      const options = { size: validateSize(field('size').value), extent: field('extent').value,
+        perspective: field('extent').value === '3d', format: field('format').value,
         quality: field('quality').value, seed: Number(field('seed').value), labels: field('labels').checked, legend: field('legend').checked,
         groups: [...form.querySelectorAll('[name="groups"]:checked')].map(n => n.value), routeKeys: [...form.querySelectorAll('[name="routes"]:checked')].map(n => n.value) }
       if (!Number.isInteger(options.seed) || options.seed < 0 || options.seed > 4294967295) throw new Error('布局种子须为 0–4294967295 的整数')
