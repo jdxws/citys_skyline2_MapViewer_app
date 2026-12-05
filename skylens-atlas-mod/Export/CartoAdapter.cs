@@ -207,9 +207,32 @@ namespace SkylensAtlas.Export
                 return exportAction();
 
             Mod.Log.Warn("Detected Carto v" + carto.GetName().Version +
-                " on CS2 1.7+ (outdated Burst struct layout). Temporarily using managed C# job fallback during Carto export.");
+                " on CS2 1.7+ (outdated Burst struct layout). Temporarily using single-threaded managed C# job fallback during Carto export.");
             try { world?.EntityManager.CompleteAllTrackedJobs(); }
             catch (Exception ex) { Mod.Log.Warn("Could not complete tracked ECS jobs before Carto export: " + ex.Message); }
+
+            var previousJobWorkerCount = JobsUtility.JobWorkerCount;
+            var jobWorkerCountChanged = false;
+            try
+            {
+                // Carto <= 1.0.18 sizes SharedDataCollectionSystem.GetZoningTypes's
+                // NativeParallelHashSet<Entity> to the exact zone-prefab count while
+                // CollectZoningTypesJob writes from ScheduleParallel across thousands of
+                // spawnable buildings. Under managed C# execution the TryAddAtomic
+                // AllocEntry->FreeEntry window widens enough for concurrent duplicate inserts
+                // to exceed capacity, corrupt firstFreeTLS, throw NullReferenceException while
+                // holding SentinelLocked (-3), and spin-deadlock all other worker threads.
+                // Running Carto's managed fallback single-threaded eliminates this race.
+                if (previousJobWorkerCount != 0)
+                {
+                    JobsUtility.JobWorkerCount = 0;
+                    jobWorkerCountChanged = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Log.Warn("Could not switch JobsUtility.JobWorkerCount to 0 during Carto export: " + ex.Message);
+            }
 
             var previousJobCompilerEnabled = JobsUtility.JobCompilerEnabled;
             object burstOptions = null;
@@ -240,6 +263,7 @@ namespace SkylensAtlas.Export
             }
             finally
             {
+                JobsUtility.JobCompilerEnabled = previousJobCompilerEnabled;
                 try
                 {
                     if (enableBurstProperty != null && burstOptions != null)
@@ -249,7 +273,16 @@ namespace SkylensAtlas.Export
                 {
                     Mod.Log.Warn("Could not restore Unity.Burst.BurstCompiler.Options.EnableBurstCompilation: " + ex.Message);
                 }
-                JobsUtility.JobCompilerEnabled = previousJobCompilerEnabled;
+                if (jobWorkerCountChanged)
+                {
+                    try { JobsUtility.JobWorkerCount = previousJobWorkerCount; }
+                    catch (Exception ex)
+                    {
+                        Mod.Log.Warn("Could not restore JobsUtility.JobWorkerCount (" + previousJobWorkerCount + "): " + ex.Message);
+                        try { JobsUtility.ResetJobWorkerCount(); }
+                        catch (Exception resetEx) { Mod.Log.Warn("Could not reset JobsUtility.JobWorkerCount: " + resetEx.Message); }
+                    }
+                }
             }
         }
 

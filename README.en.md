@@ -81,10 +81,10 @@ Download packages from **[Releases](https://github.com/jdxws/citys_skyline2_MapV
 
 | Platform | Download | Description |
 | --- | --- | --- |
-| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS.Desktop-0.1.5-Setup.exe) | v0.1.5 installation wizard with a choice of installation directory |
-| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS.Desktop-0.1.5-Portable.exe) | v0.1.5 portable executable; launch directly |
-| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS-Android-0.1.5.apk) | v0.1.5; true-elevation 3D tunnels, fast sparse-graph transit router & tunnel driving fix |
-| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.5 (CS2 1.7.* compatible; requires Carto #87428) |
+| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Setup.exe) | v0.1.6 installation wizard with a choice of installation directory |
+| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Portable.exe) | v0.1.6 portable executable; launch directly |
+| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS-Android-0.1.6.apk) | v0.1.6; synchronized release with the CS2 mod hotfix (same client features as v0.1.5) |
+| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.6 (CS2 1.7.* export deadlock hotfix; requires Carto #87428) |
 
 ### Windows
 
@@ -102,9 +102,9 @@ Supports 64-bit Windows 10/11. Release packages include Electron and the files n
 
 Requires Android 8.0 (API 26) or later. Builds with the same signing certificate can update in place. Keep your original snapshot ZIPs before upgrading; uninstalling clears the application's map library.
 
-**Android v0.1.5 update:** adds true-elevation 3D tunnel rendering with terrain depth occlusion and mountain portals (tunnels no longer drape over mountain ridges), replaces the transit router with a linear-memory sparse-graph Dijkstra engine fixing megacity hangs/white screens, and fixes driving routes avoiding tunnels. v0.1.5 uses the same signing certificate as v0.1.1 – v0.1.4 (`versionCode 11`) and can update them in place. Android device verification has not been performed for this release.
+**Android v0.1.6 update:** synchronized release alongside the CS2 mod hotfix (same offline viewer features as v0.1.5; existing v0.1.5 offline clients do not need to reinstall). v0.1.6 uses the same signing certificate as v0.1.1 – v0.1.5 (`versionCode 12`) and can update them in place. Android device verification has not been performed for this release.
 
-**Older-version upgrade notice:** v0.1.1 – v0.1.5 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
+**Older-version upgrade notice:** v0.1.1 – v0.1.6 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
 
 ## Prepare city data
 
@@ -250,12 +250,12 @@ Build the installer and portable executable:
 npm run dist
 ```
 
-Expected outputs for version 0.1.5:
+Expected outputs for version 0.1.6:
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.1.5-Setup.exe
-  SKYLENS Desktop-0.1.5-Portable.exe
+  SKYLENS Desktop-0.1.6-Setup.exe
+  SKYLENS Desktop-0.1.6-Portable.exe
 ```
 
 The installer uses a wizard, allows changing the installation directory, and defaults to installing for the current user. The first build needs an internet connection to download npm dependencies, Electron, and NSIS tools. A successful build should still be followed by installation, launch, and uninstall checks. Additional packaging instructions are available in the [Chinese publishing guide](docs/发布与Windows安装包.md).

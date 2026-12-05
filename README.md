@@ -85,10 +85,10 @@
 
 | 平台 | 安装包 | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS.Desktop-0.1.5-Setup.exe) | v0.1.5 安装向导版，可选择安装目录 |
-| Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS.Desktop-0.1.5-Portable.exe) | v0.1.5 免安装版，双击启动 |
-| Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS-Android-0.1.5.apk) | v0.1.5，3D 真实高程隧道、公交稀疏图寻路重构与隧道驾车修复 |
-| CS2 配套模组 | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.5（适配 CS2 1.7.*，需依赖 Carto #87428） |
+| Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Setup.exe) | v0.1.6 安装向导版，可选择安装目录 |
+| Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Portable.exe) | v0.1.6 免安装版，双击启动 |
+| Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS-Android-0.1.6.apk) | v0.1.6，随模组热修复同步发布（客户端功能与 v0.1.5 一致） |
+| CS2 配套模组 | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.6（热修复 CS2 1.7.* 导出卡死问题，需依赖 Carto #87428） |
 
 ### Windows
 
@@ -106,9 +106,9 @@
 
 最低支持 Android 8.0（API 26）。同签名版本可覆盖安装；升级前请保留原始快照 ZIP，卸载应用会清除应用内地图库。
 
-**Android v0.1.5 更新：** 新增 3D 真实高程隧道与穿山洞门渲染（隧道自然受山体遮挡不再浮在山顶），重构公共交通稀疏图寻路引擎解决超大城市导航卡死/白屏，并修复驾车路线避开隧道问题。v0.1.5 与 v0.1.1 – v0.1.4 签名一致（`versionCode 11`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
+**Android v0.1.6 更新：** 随 CS2 模组热修复同步发版（客户端功能与 v0.1.5 一致，已包含 3D 真实高程隧道、稀疏图公交寻路与隧道驾车修复；已安装 v0.1.5 离线客户端的用户无需重复升级）。v0.1.6 与 v0.1.1 – v0.1.5 签名一致（`versionCode 12`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
 
-**旧版升级提示：** v0.1.1 – v0.1.5 与 v0.1.0 使用的签名证书不同，无法直接覆盖安装 v0.1.0。请先备份原始快照 ZIP 及需要保留的地图数据，再卸载旧版并安装新版，最后重新导入快照；卸载会清除应用内地图库。
+**旧版升级提示：** v0.1.1 – v0.1.6 与 v0.1.0 使用的签名证书不同，无法直接覆盖安装 v0.1.0。请先备份原始快照 ZIP 及需要保留的地图数据，再卸载旧版并安装新版，最后重新导入快照；卸载会清除应用内地图库。
 
 ## 准备城市数据
 
@@ -263,8 +263,8 @@ npm run dist
 生成 Windows 安装程序和便携版 EXE，预期产物为：
 
 ```text
-release/SKYLENS Desktop-0.1.5-Setup.exe
-release/SKYLENS Desktop-0.1.5-Portable.exe
+release/SKYLENS Desktop-0.1.6-Setup.exe
+release/SKYLENS Desktop-0.1.6-Portable.exe
 ```
 
 安装程序已配置为带向导、允许选择安装目录、默认按当前用户安装。首次构建需要联网获取 npm 依赖、Electron 和 NSIS 工具。详细说明见[安装包制作指南](docs/发布与Windows安装包.md)。构建成功后仍需实际检查安装、运行与卸载流程。

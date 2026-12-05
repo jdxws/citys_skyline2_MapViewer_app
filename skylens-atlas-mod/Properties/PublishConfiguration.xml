@@ -50,14 +50,10 @@
   <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
   <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="0.1.5" />
+  <ModVersion Value="0.1.6" />
   <ChangeLog>
-v0.1.5:
-- Cities: Skylines II 1.7.0f1 compatibility: updated GameVersion to 1.7.*, added automatic managed-job fallback during Carto v1.0.18 export on CS2 1.7+ to prevent native Burst struct-layout crashes, and filtered personal-car-restricted lanes via CarLaneData.m_RestrictedCarTypes.
-- True-elevation 3D tunnels: tunnels now render at true elevation beneath 3D terrain (depth-occluded inside mountains instead of draping over peaks) with concrete 3D mountain tunnel portals; 2D dashed tunnels and flat PNG exports restore cleanly.
-- Rebuilt multi-modal public transit routing into a linear-memory sparse-graph Dijkstra engine and added a 100m spatial grid for traffic signals, fixing megacity transit hangs/OOM/white screens and cutting routing worker startup from ~47s to under 1s.
-- Fixed driving routes avoiding tunnels by deduplicating consecutive 2D-identical 3D slope vertices and restricting surface traffic lights from snapping onto underground tunnels or highways.
-- Reduced peak export memory on large cities by switching POI, building boundary, and road centerline post-processing to streaming JsonTextReader scans.
+v0.1.6 (Hotfix):
+- Fixed an intermittent game freeze/deadlock during map export on Cities: Skylines II 1.7.0f1 when using the managed C# fallback for Carto <= 1.0.18: temporarily switches JobsUtility.JobWorkerCount to 0 (single-threaded) for the Carto export phase and restores it cleanly afterward, eliminating the parallel NativeParallelHashSet capacity/spinlock race in Carto's CollectZoningTypesJob.
   </ChangeLog>
   <GameVersion Value="1.7.*" />
   <Dependency Id="87428" DisplayName="Carto" />

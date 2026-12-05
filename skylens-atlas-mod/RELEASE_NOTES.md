@@ -1,5 +1,9 @@
 # SKYLENS Atlas Release Notes
 
+## 0.1.6
+
+- **Hotfix — CS2 `1.7.0f1` Export Freeze / Deadlock Fix**: Temporarily switches `JobsUtility.JobWorkerCount` to `0` (single-threaded execution on the main thread, restored cleanly in `finally`) during the managed C# fallback around `Carto <= 1.0.18` exports on CS2 `1.7+`. Eliminates an intermittent `UnsafeParallelHashMapBase.AllocEntry` capacity race and `-3` (`SentinelLocked`) worker spinlock deadlock inside Carto's `CollectZoningTypesJob`.
+
 ## 0.1.5
 
 - **Cities: Skylines II `1.7.0f1` Compatibility**: Updated target game version to `1.7.*`; added automatic managed C# job fallback around `Carto <= 1.0.18` export on CS2 `1.7+` to prevent native Burst struct-layout crashes; respected `CarLaneData.m_RestrictedCarTypes` for personal car lanes; prioritized running assembly web root over stale mod cache.
