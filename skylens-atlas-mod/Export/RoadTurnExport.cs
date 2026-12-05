@@ -9,6 +9,7 @@ using Newtonsoft.Json.Linq;
 using Unity.Collections;
 using Unity.Entities;
 using CarLaneData = Game.Prefabs.CarLaneData;
+using CarTypes = Game.Vehicles.CarTypes;
 using NetGeometryData = Game.Prefabs.NetGeometryData;
 using PathNode = Game.Pathfind.PathNode;
 using PrefabRef = Game.Prefabs.PrefabRef;
@@ -86,32 +87,64 @@ namespace SkylensAtlas.Export
             _projection = new CartoProjection(cartoOptions);
         }
 
-        internal JObject Collect(string staging)
+        internal static (Dictionary<((double, double), (double, double)), (int index, string direction)> Centerlines, int FeatureCount)
+            ReadRoadCenterlines(string staging)
         {
-            using var file = File.OpenText(Path.Combine(staging, "GeoJSON", "Network_Centerline.json"));
-            using var reader = new JsonTextReader(file) { DateParseHandling = DateParseHandling.None };
-            var features = JObject.Load(reader)["features"] as JArray
-                ?? throw new InvalidDataException("Carto centerlines contain no feature array.");
-
+            var path = Path.Combine(staging, "GeoJSON", "Network_Centerline.json");
             var centerlines = new Dictionary<((double, double), (double, double)), (int index, string direction)>();
-            for (int i = 0; i < features.Count; i++)
+            int featureCount = 0;
+            bool foundFeatures = false;
+            using (var stream = File.OpenRead(path))
+            using (var text = new StreamReader(stream))
+            using (var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
             {
-                var feature = features[i];
-                var props = feature["properties"];
-                if (!string.Equals((string)props?["Object"], "Road", StringComparison.Ordinal) &&
-                    !((string)props?["Object"] ?? "").Split(',').Any(value => value.Trim() == "Road")) continue;
-                if ((string)feature["geometry"]?["type"] != "LineString" ||
-                    !(feature["geometry"]["coordinates"] is JArray line) || line.Count < 2) continue;
-                if (!TryPoint(line.First, out var start) || !TryPoint(line.Last, out var end) || start == end) continue;
-                var key = (start, end);
-                var reverse = (end, start);
-                if (centerlines.ContainsKey(key) || centerlines.ContainsKey(reverse))
+                if (!reader.Read() || reader.TokenType != JsonToken.StartObject)
+                    throw new InvalidDataException("Carto centerlines root must be a JSON object.");
+                while (reader.Read() && reader.TokenType != JsonToken.EndObject)
                 {
-                    centerlines[key] = (-1, null);
-                    centerlines[reverse] = (-1, null);
+                    if (reader.TokenType != JsonToken.PropertyName)
+                        throw new InvalidDataException("Invalid GeoJSON root in Network_Centerline.json.");
+                    var propName = (string)reader.Value;
+                    if (!reader.Read()) throw new InvalidDataException("Truncated Network_Centerline.json.");
+                    if (propName == "features")
+                    {
+                        if (reader.TokenType != JsonToken.StartArray)
+                            throw new InvalidDataException("Carto centerlines contain no feature array.");
+                        foundFeatures = true;
+                        while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+                        {
+                            if (reader.TokenType != JsonToken.StartObject)
+                                throw new InvalidDataException("Invalid feature in Network_Centerline.json.");
+                            int i = featureCount++;
+                            var feature = JObject.Load(reader);
+                            var props = feature["properties"];
+                            if (!string.Equals((string)props?["Object"], "Road", StringComparison.Ordinal) &&
+                                !((string)props?["Object"] ?? "").Split(',').Any(value => value.Trim() == "Road")) continue;
+                            if ((string)feature["geometry"]?["type"] != "LineString" ||
+                                !(feature["geometry"]["coordinates"] is JArray line) || line.Count < 2) continue;
+                            if (!TryPoint(line.First, out var start) || !TryPoint(line.Last, out var end) || start == end) continue;
+                            var key = (start, end);
+                            var reverse = (end, start);
+                            if (centerlines.ContainsKey(key) || centerlines.ContainsKey(reverse))
+                            {
+                                centerlines[key] = (-1, null);
+                                centerlines[reverse] = (-1, null);
+                            }
+                            else centerlines.Add(key, (i, (string)props["Direction"]));
+                        }
+                    }
+                    else reader.Skip();
                 }
-                else centerlines.Add(key, (i, (string)props["Direction"]));
             }
+            if (!foundFeatures)
+                throw new InvalidDataException("Carto centerlines contain no feature array.");
+            return (centerlines, featureCount);
+        }
+
+        internal JObject Collect(
+            Dictionary<((double, double), (double, double)), (int index, string direction)> centerlines,
+            int featureCount)
+        {
 
             var roads = new Dictionary<Entity, RoadMatch>();
             var usedFeatures = new Dictionary<int, Entity>();
@@ -202,7 +235,7 @@ namespace SkylensAtlas.Export
                 $"(unsafeBlocked={stats.UnsafeBlockedPairs}, noLaneUturns={stats.NoLaneUturnsBlocked}, multiHop={stats.MultiHopJunctions}, " +
                 $"fallback={stats.UnsafeFallbackApproaches}, unobservedApproaches={stats.UnobservedApproaches}, " +
                 $"skipped: overlap={stats.SkippedOverlap}, roundabout={stats.SkippedRoundabout}, unmatched={stats.SkippedUnmatched}).");
-            return new JObject { ["schemaVersion"] = 1, ["networkFeatures"] = features.Count, ["junctions"] = result };
+            return new JObject { ["schemaVersion"] = 1, ["networkFeatures"] = featureCount, ["junctions"] = result };
         }
 
         private static void AddNodeCarLane(
@@ -438,7 +471,7 @@ namespace SkylensAtlas.Export
             layers = Layer.None;
             if (!_entities.HasComponent<PrefabRef>(entity)) return false;
             var prefab = _entities.GetComponentData<PrefabRef>(entity).m_Prefab;
-            if (!_entities.HasComponent<NetGeometryData>(prefab)) return false;
+            if (prefab == Entity.Null || !_entities.Exists(prefab) || !_entities.HasComponent<NetGeometryData>(prefab)) return false;
             layers = _entities.GetComponentData<NetGeometryData>(prefab).m_MergeLayers;
             return true;
         }
@@ -483,8 +516,10 @@ namespace SkylensAtlas.Export
             car = _entities.GetComponentData<CarLane>(lane);
             if ((car.m_Flags & (CarLaneFlags.PublicOnly | CarLaneFlags.Runway)) != 0) return false;
             var prefab = _entities.GetComponentData<PrefabRef>(lane).m_Prefab;
-            return _entities.HasComponent<CarLaneData>(prefab) &&
-                (_entities.GetComponentData<CarLaneData>(prefab).m_RoadTypes & RoadTypes.Car) != 0;
+            if (prefab == Entity.Null || !_entities.Exists(prefab) || !_entities.HasComponent<CarLaneData>(prefab)) return false;
+            var laneData = _entities.GetComponentData<CarLaneData>(prefab);
+            return (laneData.m_RoadTypes & RoadTypes.Car) != 0 &&
+                (laneData.m_RestrictedCarTypes & CarTypes.PersonalCar) == 0;
         }
 
         private bool IsCurrent(Entity entity) => _entities.Exists(entity) &&

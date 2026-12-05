@@ -25,10 +25,18 @@ namespace SkylensAtlas.Export
                 () => new BuildingHeightExport(world, cartoOptions).Collect());
             CaptureFile(staging, "Economy", "DistrictEconomy.json", () => ReadEconomy(world));
             CaptureFile(staging, "Economy", CityStatisticsExport.FileName, () => CityStatisticsExport.Capture(world));
-            CaptureFile(staging, "GeoJSON", "Road_Turns.json",
-                () => new RoadTurnExport(world, cartoOptions).Collect(staging));
-            CaptureFile(staging, "GeoJSON", "Road_Traffic.json",
-                () => new RoadTrafficExport(world, cartoOptions).Collect(staging));
+            try
+            {
+                var (centerlines, featureCount) = RoadTurnExport.ReadRoadCenterlines(staging);
+                CaptureFile(staging, "GeoJSON", "Road_Turns.json",
+                    () => new RoadTurnExport(world, cartoOptions).Collect(centerlines, featureCount));
+                CaptureFile(staging, "GeoJSON", "Road_Traffic.json",
+                    () => new RoadTrafficExport(world, cartoOptions).Collect(centerlines, featureCount));
+            }
+            catch (Exception ex)
+            {
+                Mod.Log.Warn("Could not read Network_Centerline.json for road turns/traffic: " + ex.GetBaseException().Message);
+            }
         }
 
         private static void CaptureFile(string root, string directory, string name, Func<JObject> capture)
@@ -41,6 +49,7 @@ namespace SkylensAtlas.Export
                 if (data == null) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(output));
                 File.WriteAllText(temp, data.ToString(Formatting.None) + "\n", new UTF8Encoding(false));
+                if (File.Exists(output)) File.Delete(output);
                 File.Move(temp, output);
             }
             catch (Exception ex)
@@ -106,6 +115,7 @@ namespace SkylensAtlas.Export
                 foreach (var entity in entities)
                 {
                     var prefab = EntityManager.GetComponentData<PrefabRef>(entity).m_Prefab;
+                    if (prefab == Entity.Null || !EntityManager.Exists(prefab)) continue;
                     var transform = EntityManager.GetComponentData<Game.Objects.Transform>(entity);
                     if (!TryGetBounds(entity, prefab, transform, out var baseY, out var topY, out var source))
                         continue;

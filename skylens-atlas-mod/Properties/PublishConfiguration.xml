@@ -1,16 +1,18 @@
 <Publish>
   <ModId Value="170099" />
   <DisplayName Value="SKYLENS Atlas" />
-  <ShortDescription Value="3D city atlas, turn-aware &amp; traffic-aware navigation, transit and statistics viewer (Carto companion)." />
+  <ShortDescription Value="3D city atlas, turn-aware &amp; traffic-aware navigation, transit and statistics viewer (Carto companion, AI-assisted)." />
   <LongDescription>
 **SKYLENS Atlas** exports your Cities: Skylines II city with one click and opens an interactive 3D map, transit atlas, navigation engine, and city insights dashboard in your browser — with matching offline Windows &amp; Android companion apps.
 
+&gt; **Note:** This project is developed with AI assistance.
+
 ### Key Features
 
-- **3D Terrain &amp; Measured Building Heights**: Explore your city in 3D with shaded terrain elevation, directional lighting, and real building mesh heights.
-- **Turn-Restriction-Aware Routing**: Exports CS2's exact intersection lane connections and forbidden/unsafe turn rules (including highway medians and no-turn signs) so driving navigation respects your traffic design.
+- **3D Terrain, Measured Building Heights, Elevated Roads &amp; True-Elevation Tunnels**: Explore your city in 3D with shaded terrain elevation, directional lighting, real building mesh heights, 3D bridges/interchanges (standard &amp; High-Detail Roads), and depth-occluded 3D tunnels with mountain portals.
+- **Turn-Restriction-Aware Routing**: Exports CS2's exact intersection lane connections and forbidden/unsafe turn rules (including highway medians, no-turn signs, and CS2 1.7 personal-car lane restrictions) so driving navigation respects your traffic design and properly uses tunnels.
 - **Real Per-Direction Traffic Congestion Routing**: Reads CS2's native `LaneFlow` / `CarLane` per-direction traffic flow ratio (actual speed vs. speed limit, weighted by time of day) so "Avoid congestion" routes around genuinely congested directions instead of avoiding busy free-flowing highways.
-- **Transit &amp; Subway Entrances**: Browse metro, rail, bus, tram, ship, and air routes, with automatic subway station entrance detection and walking-transfer routing.
+- **Fast Multi-Modal Transit &amp; Subway Entrances**: Browse metro, rail, bus, tram, ship, and air routes, with automatic subway station entrance detection and a sparse-graph transit router built for megacities.
 - **City Insights &amp; Map Export**: Inspect district economy, zoning composition, and city statistics, and export high-resolution city maps and metro diagrams.
 - **Offline Companion Apps &amp; Custom Export Path**: Choose a custom snapshot export folder in Options, open exported snapshots directly in Explorer, or download the matching Windows / Android offline apps from GitHub Releases to browse your cities outside the game.
 
@@ -24,15 +26,18 @@
 
 **SKYLENS Atlas** 是一款基于 Carto 的《都市：天际线 2》一键城市地图与导航模组，支持在浏览器中直接打开增强版城市地图，并与 Windows / Android 离线客户端无缝互通。
 
-- **3D 地形与真实建筑高度**：自动导出地形高程与建筑模型实测高度，支持 3D 视角与高分辨率城市/地铁路网出图。
-- **路口禁转感知导航**：读取游戏真实车道拓扑与禁转/不安全转向规则（如高速双黄线、路口禁左/禁掉头），导航不再穿墙违规转向。
+&gt; **说明**：本项目由 AI 辅助完成。
+
+- **3D 地形、建筑高度、立体桥梁与真实高程隧道**：自动导出地形高程与建筑模型实测高度，支持 3D 视角、立体高架/高精度 3D 桥梁、穿山隧道真实高程深度遮挡与山体洞门，以及高分辨率城市/地铁路网出图。
+- **路口禁转感知与隧道通行导航**：读取游戏真实车道拓扑、禁转/不安全转向规则与 CS2 `1.7` 私家车车道限制，正确沿穿山/地下隧道规划路线，不再穿墙违规转向。
 - **按方向真实交通拥堵计算**：读取 CS2 原生分车道 `LaneFlow` 速度比（实际车速 / 限速），区分双向道路不同方向的真实拥堵状态，车流大但畅通的高速不会被误判为拥堵。
-- **公共交通与城市统计**：支持公交/地铁/铁路/航运图层、地铁站出入口自动提取、区域经济与城市数据看板。
+- **超大城市公共交通与城市统计**：支持公交/地铁/铁路/航运图层、地铁站出入口自动提取、低内存多模式公交换乘导航、区域经济与城市数据看板。
 - **自定义导出路径与离线客户端互通**：支持在游戏选项中自定义快照导出目录，一键在资源管理器中定位导出的快照，或前往 GitHub Releases 下载 Windows 桌面版 / Android 手机版离线客户端。
 
 ### Open Source &amp; Attribution
 
 - Licensed under **GPL-3.0-only**.
+- Developed with AI assistance (由 AI 辅助完成).
 - Source code &amp; offline apps: [GitHub Repository](https://github.com/jdxws/citys_skyline2_MapViewer_app)
 - Based on and extended from [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps) (GPL-3.0-only) and includes MIT-licensed city statistics export helpers derived from [CSLModernMap-CodeMod](https://github.com/Liuiuera/CSLModernMap-CodeMod).
 - Requires **Carto** (separate mod, not bundled).
@@ -45,14 +50,16 @@
   <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
   <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="0.1.4" />
+  <ModVersion Value="0.1.5" />
   <ChangeLog>
-v0.1.4:
-- Added 3D elevated road, highway interchange, river bridge, rail viaduct, and footbridge rendering (deck surfaces, raised barriers, concrete box-girders, and bridge piers) in 3D mode, supporting both standard roads and High-Detail Roads (Network_Boundary 3D polygons) as well as 3D PNG image exports.
-- Added smooth desktop keyboard camera controls (WASD / Arrow keys to pan, Q/E tap or hold to rotate smoothly without stutter, R/F or PageUp/PageDown to adjust 3D pitch, Shift boost) plus middle-mouse-button rotate/pitch drag.
-- Raised 3D maximum pitch to 75° and added a bottom-right Compass &amp; 3D Pitch HUD control (click to reset North, drag to rotate, click/hold/drag pitch readout to adjust tilt).
+v0.1.5:
+- Cities: Skylines II 1.7.0f1 compatibility: updated GameVersion to 1.7.*, added automatic managed-job fallback during Carto v1.0.18 export on CS2 1.7+ to prevent native Burst struct-layout crashes, and filtered personal-car-restricted lanes via CarLaneData.m_RestrictedCarTypes.
+- True-elevation 3D tunnels: tunnels now render at true elevation beneath 3D terrain (depth-occluded inside mountains instead of draping over peaks) with concrete 3D mountain tunnel portals; 2D dashed tunnels and flat PNG exports restore cleanly.
+- Rebuilt multi-modal public transit routing into a linear-memory sparse-graph Dijkstra engine and added a 100m spatial grid for traffic signals, fixing megacity transit hangs/OOM/white screens and cutting routing worker startup from ~47s to under 1s.
+- Fixed driving routes avoiding tunnels by deduplicating consecutive 2D-identical 3D slope vertices and restricting surface traffic lights from snapping onto underground tunnels or highways.
+- Reduced peak export memory on large cities by switching POI, building boundary, and road centerline post-processing to streaming JsonTextReader scans.
   </ChangeLog>
-  <GameVersion Value="1.6.*" />
+  <GameVersion Value="1.7.*" />
   <Dependency Id="87428" DisplayName="Carto" />
   <ExternalLink Type="github" Url="https://github.com/jdxws/citys_skyline2_MapViewer_app" />
   <Disclosure>The mod thumbnail image was generated with AI assistance, and AI coding tools were used to assist with parts of the code and documentation.</Disclosure>

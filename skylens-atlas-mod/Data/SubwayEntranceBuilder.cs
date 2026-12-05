@@ -53,9 +53,7 @@ namespace SkylensAtlas.Data
             var tempPath = outputPath + ".tmp";
             try
             {
-                var pois = ReadJson(poisPath);
-                var buildings = ReadJson(buildingsPath);
-                var table = Build(buildings, pois);
+                var table = BuildFromFiles(buildingsPath, poisPath);
                 File.WriteAllText(tempPath, table.ToString(Formatting.None) + "\n", new UTF8Encoding(false));
                 if (File.Exists(outputPath)) File.Delete(outputPath);
                 File.Move(tempPath, outputPath);
@@ -65,43 +63,61 @@ namespace SkylensAtlas.Data
                 Mod.Log.Warn("Could not generate optional " + OutputFile + ": " + ex.Message);
                 try { if (File.Exists(tempPath)) File.Delete(tempPath); }
                 catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
         }
 
-        private static JObject ReadJson(string path)
+        private static void ForEachFeature(string path, Action<int, JObject> visitor)
         {
-            var text = File.ReadAllText(path, Encoding.UTF8);
-            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
-            return JObject.Parse(text);
-        }
-
-        private static JObject Build(JObject buildings, JObject pois)
-        {
-            var stops = new List<StopEntry>();
-            var poiFeatures = pois?["features"] as JArray;
-            if (poiFeatures != null)
+            using (var stream = File.OpenRead(path))
+            using (var text = new StreamReader(stream, Encoding.UTF8))
+            using (var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
             {
-                for (var i = 0; i < poiFeatures.Count; i++)
+                if (!reader.Read() || reader.TokenType != JsonToken.StartObject) return;
+                while (reader.Read() && reader.TokenType != JsonToken.EndObject)
                 {
-                    var feature = poiFeatures[i] as JObject;
-                    var props = feature?["properties"] as JObject;
-                    var geom = feature?["geometry"] as JObject;
-                    if (!IncludesCategory(props, "StopSubway") || !string.Equals((string)geom?["type"], "Point", StringComparison.Ordinal))
-                        continue;
-                    var coords = geom["coordinates"] as JArray;
-                    if (coords == null || coords.Count < 2) continue;
-                    stops.Add(new StopEntry
+                    if (reader.TokenType != JsonToken.PropertyName) return;
+                    var propName = (string)reader.Value;
+                    if (!reader.Read()) return;
+                    if (propName == "features" && reader.TokenType == JsonToken.StartArray)
                     {
-                        SourceFeatureId = i,
-                        Name = CleanText(props?["Name"]),
-                        District = CleanText(props?["Address_District"]),
-                        Street = CleanText(props?["Address_Street"]),
-                        Number = props?["Address_Number"] ?? JValue.CreateNull(),
-                        Lon = coords[0].Value<double>(),
-                        Lat = coords[1].Value<double>()
-                    });
+                        var index = 0;
+                        while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+                        {
+                            if (reader.TokenType == JsonToken.StartObject)
+                                visitor(index, JObject.Load(reader));
+                            else
+                                reader.Skip();
+                            index++;
+                        }
+                    }
+                    else reader.Skip();
                 }
             }
+        }
+
+        private static JObject BuildFromFiles(string buildingsPath, string poisPath)
+        {
+            var stops = new List<StopEntry>();
+            ForEachFeature(poisPath, (i, feature) =>
+            {
+                var props = feature?["properties"] as JObject;
+                var geom = feature?["geometry"] as JObject;
+                if (!IncludesCategory(props, "StopSubway") || !string.Equals((string)geom?["type"], "Point", StringComparison.Ordinal))
+                    return;
+                var coords = geom["coordinates"] as JArray;
+                if (coords == null || coords.Count < 2) return;
+                stops.Add(new StopEntry
+                {
+                    SourceFeatureId = i,
+                    Name = CleanText(props?["Name"]),
+                    District = CleanText(props?["Address_District"]),
+                    Street = CleanText(props?["Address_Street"]),
+                    Number = props?["Address_Number"] ?? JValue.CreateNull(),
+                    Lon = coords[0].Value<double>(),
+                    Lat = coords[1].Value<double>()
+                });
+            });
 
             var groups = new List<StationGroup>();
             foreach (var stop in stops)
@@ -139,59 +155,62 @@ namespace SkylensAtlas.Data
                 station.Number = station.Stops.Select(s => s.Number).FirstOrDefault(IsPositiveNumber) ?? new JValue(0);
             }
 
-            var buildingFeatures = buildings?["features"] as JArray;
             var entranceSeq = 0;
-            if (buildingFeatures != null && groups.Count > 0)
+            if (groups.Count > 0)
             {
-                for (var i = 0; i < buildingFeatures.Count; i++)
+                var stationNames = new HashSet<string>(groups.Select(g => g.Name), StringComparer.Ordinal);
+                var fallbackCandidates = new List<(int Index, JObject Props, JObject Geom, double Lon, double Lat, string Name, string Street, JToken Number)>();
+                ForEachFeature(buildingsPath, (i, feature) =>
                 {
-                    var feature = buildingFeatures[i] as JObject;
                     var props = feature?["properties"] as JObject;
-                    var asset = CleanText(props?["Asset"]);
-                    if (asset.IndexOf("subwaystationentrance", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (props == null) return;
+                    var asset = CleanText(props["Asset"]);
+                    var isEntranceAsset = asset.IndexOf("subwaystationentrance", StringComparison.OrdinalIgnoreCase) >= 0;
+                    var name = CleanText(props["Name"]);
+                    var isStationName = !string.IsNullOrEmpty(name) && stationNames.Contains(name);
+                    if (!isEntranceAsset && !isStationName) return;
                     var geom = feature?["geometry"] as JObject;
-                    if (!TryCentroid(geom, out var lon, out var lat)) continue;
-                    StationGroup bestStation = null;
-                    var bestDist = double.PositiveInfinity;
-                    foreach (var station in groups)
+                    if (!TryCentroid(geom, out var lon, out var lat)) return;
+                    if (isEntranceAsset)
                     {
-                        foreach (var stop in station.Stops)
+                        StationGroup bestStation = null;
+                        var bestDist = double.PositiveInfinity;
+                        foreach (var station in groups)
                         {
-                            var dist = DistanceMeters(lon, lat, stop.Lon, stop.Lat);
-                            if (dist < bestDist) { bestDist = dist; bestStation = station; }
+                            foreach (var stop in station.Stops)
+                            {
+                                var dist = DistanceMeters(lon, lat, stop.Lon, stop.Lat);
+                                if (dist < bestDist) { bestDist = dist; bestStation = station; }
+                            }
                         }
+                        if (bestStation != null)
+                            AddEntrance(ref entranceSeq, i, props, geom, lon, lat, bestStation, bestDist, "subway-station-entrance");
                     }
-                    if (bestStation != null)
-                        AddEntrance(ref entranceSeq, i, props, geom, lon, lat, bestStation, bestDist, "subway-station-entrance");
-                }
+                    if (isStationName)
+                    {
+                        fallbackCandidates.Add((i, props, geom, lon, lat, name, CleanText(props["Address_Street"]), props["Address_Number"]));
+                    }
+                });
 
-                for (var i = 0; i < buildingFeatures.Count; i++)
+                foreach (var candidate in fallbackCandidates)
                 {
-                    var feature = buildingFeatures[i] as JObject;
-                    var props = feature?["properties"] as JObject;
-                    var name = CleanText(props?["Name"]);
-                    if (string.IsNullOrEmpty(name)) continue;
-                    var geom = feature?["geometry"] as JObject;
-                    if (!TryCentroid(geom, out var lon, out var lat)) continue;
-                    var street = CleanText(props?["Address_Street"]);
-                    var number = props?["Address_Number"];
                     StationGroup bestStation = null;
                     var bestDist = double.PositiveInfinity;
                     foreach (var station in groups)
                     {
-                        if (!string.Equals(station.Name, name, StringComparison.Ordinal)) continue;
-                        if (!string.IsNullOrEmpty(street) && !string.IsNullOrEmpty(station.Street) &&
-                            !string.Equals(station.Street, street, StringComparison.Ordinal)) continue;
-                        if (IsPositiveNumber(number) && IsPositiveNumber(station.Number) &&
-                            !JToken.DeepEquals(station.Number, number)) continue;
+                        if (!string.Equals(station.Name, candidate.Name, StringComparison.Ordinal)) continue;
+                        if (!string.IsNullOrEmpty(candidate.Street) && !string.IsNullOrEmpty(station.Street) &&
+                            !string.Equals(station.Street, candidate.Street, StringComparison.Ordinal)) continue;
+                        if (IsPositiveNumber(candidate.Number) && IsPositiveNumber(station.Number) &&
+                            !JToken.DeepEquals(station.Number, candidate.Number)) continue;
                         foreach (var stop in station.Stops)
                         {
-                            var dist = DistanceMeters(lon, lat, stop.Lon, stop.Lat);
+                            var dist = DistanceMeters(candidate.Lon, candidate.Lat, stop.Lon, stop.Lat);
                             if (dist < bestDist) { bestDist = dist; bestStation = station; }
                         }
                     }
                     if (bestStation != null && bestStation.Entrances.Count == 0)
-                        AddEntrance(ref entranceSeq, i, props, geom, lon, lat, bestStation, bestDist, "station-building-fallback");
+                        AddEntrance(ref entranceSeq, candidate.Index, candidate.Props, candidate.Geom, candidate.Lon, candidate.Lat, bestStation, bestDist, "station-building-fallback");
                 }
             }
 

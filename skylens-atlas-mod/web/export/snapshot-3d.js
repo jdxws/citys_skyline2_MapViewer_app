@@ -19,6 +19,16 @@ const ELEVATED_ROAD_LINE_IDS = [
 const ELEVATED_ARROW_IDS = [
   'road-direction-arrows-1', 'road-direction-arrows-2', 'road-direction-arrows-3',
 ]
+const TUNNEL_ARROW_IDS = [
+  'road-direction-arrows-tunnel',
+]
+const TUNNEL_FILTER_LAYER_IDS = [
+  'road-tunnel-casing', 'road-tunnel-line', 'road-name-label',
+  'track-casing', 'track-line', 'train-ties', 'train-line',
+  'path-casing', 'path-line',
+]
+const NO_TUNNEL_FILTER = ['!=', ['get', 'Form'], 'Tunnel']
+const NO_ELEVATED_FILTER = ['!=', ['get', 'Form'], 'Elevated']
 const language = () => document.documentElement.lang.split('-')[0]
 const localized = (zh, en, ko) => ({ zh, en, ko })[language()] ?? en
 
@@ -115,8 +125,9 @@ async function init(map) {
 
   let active = false, relief = false, preference, camera, entryBearing, controls, prevLight, prevSky
   let assetPromise, terrainPromise, loadedAssets = null
-  let activeRoads3D = null, highDetailRoads3D = null
-  let savedElevatedOpacity = null, savedHighDetailFilter = undefined, highDetailFilterApplied = false
+  let activeRoads3D = null, highDetailRoads3D = null, roadMountSeq = 0
+  let savedElevatedOpacity = null, savedTunnelArrows = null, savedTunnelFilters = null
+  let savedHighDetailFilter = undefined, highDetailFilterApplied = false
   const label = () => {
     const viewText = active ? localized('返回 2D', 'Back to 2D', '2D로 돌아가기') : localized('3D 地图', '3D map', '3D 지도')
     const viewShort = active ? '2D' : '3D'
@@ -285,20 +296,61 @@ async function init(map) {
     savedElevatedOpacity = null
   }
 
+  function hideFlat3DTunnels() {
+    if (!savedTunnelArrows) {
+      savedTunnelArrows = []
+      for (const id of TUNNEL_ARROW_IDS) {
+        if (!map.getLayer(id)) continue
+        const prev = map.getPaintProperty(id, 'icon-opacity')
+        savedTunnelArrows.push([id, prev])
+        map.setPaintProperty(id, 'icon-opacity', 0)
+      }
+    }
+    if (!savedTunnelFilters) {
+      savedTunnelFilters = []
+      for (const id of TUNNEL_FILTER_LAYER_IDS) {
+        if (!map.getLayer(id)) continue
+        const prev = map.getFilter(id)
+        savedTunnelFilters.push([id, prev])
+        map.setFilter(id, prev ? ['all', prev, NO_TUNNEL_FILTER] : NO_TUNNEL_FILTER)
+      }
+    }
+  }
+
+  function restoreFlat3DTunnels() {
+    if (savedTunnelArrows) {
+      for (const [id, prev] of savedTunnelArrows) {
+        if (!map.getLayer(id)) continue
+        map.setPaintProperty(id, 'icon-opacity', prev === undefined ? 1 : prev)
+      }
+      savedTunnelArrows = null
+    }
+    if (savedTunnelFilters) {
+      for (const [id, prev] of savedTunnelFilters) {
+        if (!map.getLayer(id)) continue
+        map.setFilter(id, prev ?? null)
+      }
+      savedTunnelFilters = null
+    }
+  }
+
   function isHighDetailVisible() {
     return Boolean(map.getLayer(highDetailLayerId)) &&
       map.getLayoutProperty(highDetailLayerId, 'visibility') === 'visible'
   }
 
-  function applyHighDetail3DFilter(hideElevated) {
+  function applyHighDetail3DFilter({ hideElevated = false, hideTunnel = false } = {}) {
     if (!map.getLayer(highDetailLayerId)) return
-    if (hideElevated) {
+    if (hideElevated || hideTunnel) {
       if (!highDetailFilterApplied) {
         savedHighDetailFilter = map.getFilter(highDetailLayerId)
         highDetailFilterApplied = true
       }
-      const noElevated = ['!=', ['get', 'Form'], 'Elevated']
-      map.setFilter(highDetailLayerId, savedHighDetailFilter ? ['all', savedHighDetailFilter, noElevated] : noElevated)
+      const clauses = []
+      if (savedHighDetailFilter) clauses.push(savedHighDetailFilter)
+      if (hideElevated) clauses.push(NO_ELEVATED_FILTER)
+      if (hideTunnel) clauses.push(NO_TUNNEL_FILTER)
+      map.setFilter(highDetailLayerId, clauses.length === 1 ? clauses[0] : ['all', ...clauses])
     } else if (highDetailFilterApplied) {
       map.setFilter(highDetailLayerId, savedHighDetailFilter ?? null)
       highDetailFilterApplied = false
@@ -307,6 +359,7 @@ async function init(map) {
   }
 
   async function mount3DRoads(preferHighDetail) {
+    const seq = ++roadMountSeq
     const assets = loadedAssets
     if (!assets?.terrain) return
     let targetGeometry = assets.roads3d
@@ -316,6 +369,7 @@ async function init(map) {
       try {
         if (!highDetailRoads3D) {
           const nbData = await map.getSource('network-boundary')?.getData?.()
+          if (seq !== roadMountSeq) return
           if (nbData?.type === 'FeatureCollection') {
             highDetailRoads3D = buildHighDetailElevatedRoadGeometry(nbData, assets.networkData, assets.terrain.sampleLonLat)
           }
@@ -329,29 +383,35 @@ async function init(map) {
       }
     }
 
-    if (!targetGeometry) return
+    if (seq !== roadMountSeq) return
+    if (!targetGeometry) {
+      applyHighDetail3DFilter({ hideElevated: false, hideTunnel: true })
+      return
+    }
     if (map.getLayer(road3DId)) map.removeLayer(road3DId)
     const labels = map.getLayersOrder?.().find(id => map.getLayer(id)?.type === 'symbol')
       ?? map.getStyle().layers.find(layer => layer.type === 'symbol')?.id
     try {
       map.addLayer(create3DRoadLayer(targetGeometry, { id: road3DId }), labels)
       if (!savedElevatedOpacity) dimFlatElevatedRoads()
-      applyHighDetail3DFilter(useHighDetail || preferHighDetail)
+      applyHighDetail3DFilter({ hideElevated: useHighDetail || preferHighDetail, hideTunnel: true })
       activeRoads3D = targetGeometry
       map.triggerRepaint?.()
     } catch (roadErr) {
       console.warn('3D road WebGL layer skipped:', roadErr)
       if (map.getLayer(road3DId)) map.removeLayer(road3DId)
       restoreFlatElevatedRoads()
-      applyHighDetail3DFilter(false)
+      applyHighDetail3DFilter({ hideElevated: false, hideTunnel: true })
       activeRoads3D = null
     }
   }
 
   function disable() {
+    roadMountSeq++
     if (map.getLayer(road3DId)) map.removeLayer(road3DId)
     restoreFlatElevatedRoads()
-    applyHighDetail3DFilter(false)
+    restoreFlat3DTunnels()
+    applyHighDetail3DFilter({ hideElevated: false, hideTunnel: false })
     activeRoads3D = null
     if (map.getTerrain()?.source === terrainId) map.setTerrain(null)
     if (map.getLayer(buildingId)) map.removeLayer(buildingId)
@@ -444,6 +504,7 @@ async function init(map) {
       if (terrain) {
         map.addSource(terrainId, terrain.dem)
         map.setTerrain({ source: terrainId, exaggeration: 1 })
+        hideFlat3DTunnels()
         if (preference !== false) showRelief(true, terrain.relief)
       }
       const labels = map.getLayersOrder?.().find(id => map.getLayer(id)?.type === 'symbol')

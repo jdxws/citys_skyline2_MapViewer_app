@@ -60,13 +60,24 @@ export function exportStyle(original, { groups, routeKeys, perspective = false }
           layer.paint = { ...layer.paint }
           delete layer.paint['line-opacity']
         }
-        if (/^road-direction-arrows-[123]$/.test(layer.id) && layer.paint['icon-opacity'] === 0) {
+        if (/^road-direction-arrows-(1|2|3|tunnel)$/.test(layer.id) && layer.paint['icon-opacity'] === 0) {
           layer.paint = { ...layer.paint }
           delete layer.paint['icon-opacity']
         }
       }
-      if (layer.id === 'network-boundary-fill' && Array.isArray(layer.filter) && JSON.stringify(layer.filter).includes('"Elevated"')) {
-        delete layer.filter
+      if (layer.id === 'network-boundary-fill' && Array.isArray(layer.filter)) {
+        const serialized = JSON.stringify(layer.filter)
+        if (serialized.includes('"Elevated"') || serialized.includes('"Tunnel"')) {
+          delete layer.filter
+        }
+      } else if (Array.isArray(layer.filter)) {
+        const noTunnel = '["!=",["get","Form"],"Tunnel"]'
+        if (JSON.stringify(layer.filter) === noTunnel) {
+          delete layer.filter
+        } else if (layer.filter[0] === 'all' && layer.filter.length === 3 &&
+          JSON.stringify(layer.filter[2]) === noTunnel) {
+          layer.filter = layer.filter[1]
+        }
       }
     }
     layer.layout = { ...layer.layout, visibility: 'visible' }

@@ -1,6 +1,6 @@
 # SKYLENS Atlas (Cities: Skylines II Mod)
 
-Independent enhanced Cities: Skylines II map exporter & browser viewer derived from [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps) (GPL-3.0-only).
+Independent enhanced Cities: Skylines II map exporter & browser viewer derived from [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps) (GPL-3.0-only). Developed with AI assistance (由 AI 辅助完成).
 
 ## Features
 

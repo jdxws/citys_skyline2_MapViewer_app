@@ -49,29 +49,86 @@ const vehicleRouter = `class et{
       if(mode==="vehicle"?!isRoad:!(O(properties.Object,"Pathway")||isRoad&&properties.Category!=="Highway"))continue;
       const direction=properties.Direction;
       if(direction!=="Both"&&direction!=="Forward"&&direction!=="Backward"){this.excluded.direction++;continue}
-      const coordinates=feature.geometry?.coordinates;
-      if(feature.geometry?.type!=="LineString"||!Array.isArray(coordinates)||coordinates.length<2){this.excluded.geometry++;continue}
+      const rawCoordinates=feature.geometry?.coordinates;
+      if(feature.geometry?.type!=="LineString"||!Array.isArray(rawCoordinates)||rawCoordinates.length<2){this.excluded.geometry++;continue}
+      const coordinates=[rawCoordinates[0]];
+      for(let idx=1;idx<rawCoordinates.length;idx++){if(j(coordinates.at(-1),rawCoordinates[idx])>0)coordinates.push(rawCoordinates[idx])}
+      if(coordinates.length<2){this.excluded.length++;continue}
       const limit=properties.Limit;
       if(mode==="vehicle"&&(typeof limit!=="number"||!Number.isFinite(limit)||limit<=0)){this.excluded.speed++;continue}
       const speed=mode==="vehicle"?limit/3.6*v.vehicleSpeedFactor:v.walkingMetersPerSecond;
       const closed=mode==="vehicle"&&coordinates.length>=4&&this.pointKey(coordinates[0])===this.pointKey(coordinates.at(-1));
       const nodes=coordinates.map((point,index)=>this.node(point,index===0||index===coordinates.length-1||closed&&endpoints.has(this.pointKey(point))));
       const volume=typeof properties.Volume==="number"&&Number.isFinite(properties.Volume)?properties.Volume:0;
+      const form=typeof properties.Form==="string"?properties.Form:"Normal";
+      const category=typeof properties.Category==="string"?properties.Category:"";
       for(let index=1;index<coordinates.length;index++){
         const start=coordinates[index-1],end=coordinates[index],distance=j(start,end);
         if(!(distance>0)){this.excluded.length++;continue}
-        const segment={from:nodes[index-1],to:nodes[index],start,end,distance,seconds:distance/speed,featureId,direction:mode==="walk"?"Both":direction,volume};
+        const segIndex=this.segments.length;
+        const segment={from:nodes[index-1],to:nodes[index],start,end,distance,seconds:distance/speed,featureId,direction:mode==="walk"?"Both":direction,volume,form,category};
         this.segments.push(segment);
+        this.indexSegment(segIndex,start,end);
         if(segment.direction!=="Backward")this.edge(this.adjacency,segment.from,segment.to,segment.start,segment.end,segment.distance,segment.seconds,featureId,undefined,volume);
         if(segment.direction!=="Forward")this.edge(this.adjacency,segment.to,segment.from,segment.end,segment.start,segment.distance,segment.seconds,featureId,undefined,volume);
       }
     }
   }
-  mode;adjacency=[];segments=[];excluded={geometry:0,direction:0,speed:0,length:0};endpointNodes=new Map;
+  mode;adjacency=[];segments=[];excluded={geometry:0,direction:0,speed:0,length:0};endpointNodes=new Map;signalNodes=new Set();signalPenaltySeconds=20;segGrid=new Map;gridSize=100;
   pointKey(point){return point[0]+","+point[1]}
+  gridCoord(point){return[point[0]*T,point[1]*T]}
+  indexSegment(segIndex,start,end){
+    const[x0,y0]=this.gridCoord(start),[x1,y1]=this.gridCoord(end),g=this.gridSize;
+    const minX=Math.floor(Math.min(x0,x1)/g),maxX=Math.floor(Math.max(x0,x1)/g);
+    const minY=Math.floor(Math.min(y0,y1)/g),maxY=Math.floor(Math.max(y0,y1)/g);
+    for(let cx=minX;cx<=maxX;cx++)for(let cy=minY;cy<=maxY;cy++){
+      const key=cx+","+cy;
+      let bucket=this.segGrid.get(key);
+      if(!bucket){bucket=[];this.segGrid.set(key,bucket)}
+      bucket.push(segIndex);
+    }
+  }
   node(point,endpoint){const key=this.pointKey(point);if(endpoint){const existing=this.endpointNodes.get(key);if(existing!==undefined)return existing}const node=this.adjacency.length;this.adjacency.push([]);if(endpoint)this.endpointNodes.set(key,node);return node}
   edge(adjacency,from,to,start,end,distance,seconds,featureId,kind=this.mode,volume=0){adjacency[from].push({to,distance,seconds,coordinates:[start,end],featureId,kind,volume})}
-  nearest(point,maxDistance){let nearest=null;for(const segment of this.segments){const projection=H(point,segment.start,segment.end);if(projection.distance>maxDistance||nearest&&projection.distance>=nearest.distance)continue;nearest={segment,...projection}}return nearest}
+  nearest(point,maxDistance,filter=null){
+    const[px,py]=this.gridCoord(point),g=this.gridSize,cosLat=Math.max(.1,Math.cos(point[1]*Math.PI/180));
+    const dx=maxDistance/cosLat,dy=maxDistance;
+    const minX=Math.floor((px-dx)/g),maxX=Math.floor((px+dx)/g);
+    const minY=Math.floor((py-dy)/g),maxY=Math.floor((py+dy)/g);
+    const seen=new Set;
+    let nearest=null;
+    for(let cx=minX;cx<=maxX;cx++)for(let cy=minY;cy<=maxY;cy++){
+      const bucket=this.segGrid.get(cx+","+cy);
+      if(!bucket)continue;
+      for(let b=0;b<bucket.length;b++){
+        const idx=bucket[b];
+        if(seen.has(idx))continue;
+        seen.add(idx);
+        const segment=this.segments[idx];
+        if(filter&&!filter(segment))continue;
+        const projection=H(point,segment.start,segment.end);
+        if(projection.distance>maxDistance||nearest&&projection.distance>=nearest.distance)continue;
+        nearest={segment,...projection};
+      }
+    }
+    return nearest;
+  }
+  applyTrafficLights(pois){
+    this.signalNodes.clear();
+    const isSurfaceStreet=seg=>seg.form!=="Tunnel"&&seg.form!=="Elevated"&&seg.category!=="Highway";
+    const isNonTunnel=seg=>seg.form!=="Tunnel"&&seg.category!=="Highway";
+    for(const feature of pois?.features??[]){
+      if(String(feature.properties?.Category??"").split(",").map(value=>value.trim()).indexOf("TrafficLight")<0||feature.geometry?.type!=="Point")continue;
+      const point=feature.geometry.coordinates;
+      const snap=this.nearest(point,50,isSurfaceStreet)||this.nearest(point,50,isNonTunnel);
+      if(!snap)continue;
+      const node=j(point,snap.segment.start)<=j(point,snap.segment.end)?snap.segment.from:snap.segment.to;
+      this.signalNodes.add(node);
+    }
+  }
+  trafficSignalDelay(edge){return edge.signalPenalty??(edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0)}
+  trafficVolumeDelay(edge){if(edge.trafficDelay!==undefined)return edge.trafficDelay;if(edge.kind==="access")return 0;if(typeof edge.flow==="number"&&Number.isFinite(edge.flow)){const eff=Math.max(.08,Math.min(1,edge.flow));return edge.seconds*(1/eff-1)}return edge.seconds*Math.min(1.2,Math.max(0,edge.volume||0)/700)}
+  edgeEstimate(edge){return edge.seconds+this.trafficSignalDelay(edge)+this.trafficVolumeDelay(edge)}
   route(origin,destination){
     const maxDistance=this.mode==="vehicle"?v.vehicleAccessMeters:v.walkingAccessMeters;
     const accessPoints=input=>{const cache=new Map,nearest=point=>{const key=this.pointKey(point);if(!cache.has(key))cache.set(key,this.nearest(point,maxDistance));return cache.get(key)};return D(input,point=>nearest(point)?.distance??null,maxDistance).flatMap(point=>{const snap=nearest(point);return snap?[{point,snap}]:[]})};
@@ -80,34 +137,55 @@ const vehicleRouter = `class et{
     const adjacency=this.adjacency.map(edges=>edges.slice()),source=adjacency.length,sink=source+1;
     adjacency.push([],[]);
     const walkingSpeed=v.walkingMetersPerSecond;
-    const addEdge=(from,to,start,end,distance,seconds,featureId,kind,volume=0)=>this.edge(adjacency,from,to,start,end,distance,seconds,featureId,kind,volume);
+    const addEdge=(from,to,start,end,distance,seconds,featureId,kind,volume=0)=>{
+      this.edge(adjacency,from,to,start,end,distance,seconds,featureId,kind,volume);
+      return adjacency[from].at(-1);
+    };
     const attach=(projection,node,outgoing)=>{
-      const segment=projection.segment,before=segment.distance*projection.fraction,after=segment.distance-before;
-      if(segment.direction!=="Backward")(outgoing?addEdge(node,segment.to,projection.point,segment.end,after,segment.seconds*(1-projection.fraction),segment.featureId,this.mode,segment.volume):addEdge(segment.from,node,segment.start,projection.point,before,segment.seconds*projection.fraction,segment.featureId,this.mode,segment.volume));
-      if(segment.direction!=="Forward")(outgoing?addEdge(node,segment.from,projection.point,segment.start,before,segment.seconds*projection.fraction,segment.featureId,this.mode,segment.volume):addEdge(segment.to,node,segment.end,projection.point,after,segment.seconds*(1-projection.fraction),segment.featureId,this.mode,segment.volume));
+      const segment=projection.segment,before=projection.fraction,after=1-before;
+      const connect=(roadNode,roadNeighbor,roadPoint,fraction,flow)=>{
+        const distance=segment.distance*fraction, seconds=segment.seconds*fraction;
+        const edge=outgoing
+          ?addEdge(node,roadNode,projection.point,roadPoint,distance,seconds,segment.featureId,this.mode,segment.volume)
+          :addEdge(roadNode,node,roadPoint,projection.point,distance,seconds,segment.featureId,this.mode,segment.volume);
+        edge.roadNeighbor=roadNeighbor;
+        if(typeof flow==="number")edge.flow=flow;
+      };
+      if(segment.direction!=="Backward"){
+        if(outgoing)connect(segment.to,segment.from,segment.end,after,segment.forwardFlow);
+        else connect(segment.from,segment.to,segment.start,before,segment.forwardFlow);
+      }
+      if(segment.direction!=="Forward"){
+        if(outgoing)connect(segment.from,segment.to,segment.start,before,segment.backwardFlow);
+        else connect(segment.to,segment.from,segment.end,after,segment.backwardFlow);
+      }
     };
     const originNodes=origins.map(({point,snap})=>{const node=adjacency.length;adjacency.push([]);addEdge(source,node,point,snap.point,snap.distance,snap.distance/walkingSpeed,null,"access",0);attach(snap,node,true);return node});
     const destinationNodes=destinations.map(({point,snap})=>{const node=adjacency.length;adjacency.push([]);attach(snap,node,false);addEdge(node,sink,snap.point,point,snap.distance,snap.distance/walkingSpeed,null,"access",0);return node});
     for(const[originIndex,{snap:originSnap}]of origins.entries())for(const[destinationIndex,{snap:destinationSnap}]of destinations.entries()){
       if(originSnap.segment!==destinationSnap.segment)continue;
       const segment=originSnap.segment,fraction=destinationSnap.fraction-originSnap.fraction;
-      if(fraction>=0&&segment.direction!=="Backward"||fraction<=0&&segment.direction!=="Forward")addEdge(originNodes[originIndex],destinationNodes[destinationIndex],originSnap.point,destinationSnap.point,Math.abs(fraction)*segment.distance,Math.abs(fraction)*segment.seconds,segment.featureId,this.mode,segment.volume);
+      if(fraction>=0&&segment.direction!=="Backward"||fraction<=0&&segment.direction!=="Forward"){const directEdge=addEdge(originNodes[originIndex],destinationNodes[destinationIndex],originSnap.point,destinationSnap.point,Math.abs(fraction)*segment.distance,Math.abs(fraction)*segment.seconds,segment.featureId,this.mode,segment.volume);const directFlow=fraction>=0?segment.forwardFlow:segment.backwardFlow;if(typeof directFlow==="number")directEdge.flow=directFlow;}
     }
+    const searchAdjacency=roadTurnAdjacency(this,adjacency);
     const strategies=[
-      {strategy:"fastest",cost:edge=>edge.seconds},
+      {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},
       {strategy:"shortest",cost:edge=>edge.distance},
-      {strategy:"avoid-traffic",cost:edge=>edge.seconds*(1+Math.min(2.5,Math.max(0,edge.volume||0)/400))},
+      {strategy:"avoid-traffic",cost:edge=>this.edgeEstimate(edge)+this.trafficVolumeDelay(edge)*1.5},
     ];
     const routes=[];
     for(const strategy of strategies){
-      const path=tt(adjacency,source,sink,strategy.cost);
+      const path=tt(searchAdjacency,source,sink,strategy.cost);
       if(!path)continue;
+      const signalPenalty=path.reduce((total,edge)=>total+this.trafficSignalDelay(edge),0),trafficDelay=path.reduce((total,edge)=>total+this.trafficVolumeDelay(edge),0);
       routes.push({
         strategy:strategy.strategy,
         distance:path.reduce((total,edge)=>total+edge.distance,0),
-        seconds:path.reduce((total,edge)=>total+edge.seconds,0),
+        seconds:path.reduce((total,edge)=>total+edge.seconds,0)+signalPenalty+trafficDelay,
+        signalPenalty,
+        trafficDelay,
         accessDistance:path.filter(edge=>edge.kind==="access").reduce((total,edge)=>total+edge.distance,0),
-        coordinates:path.map(edge=>edge.coordinates),
+        coordinates:path.flatMap(edge=>edge.coordinates.slice(1).map((point,index)=>[edge.coordinates[index],point])),
         featureIds:[...new Set(path.flatMap(edge=>edge.featureId===null?[]:[edge.featureId]))],
       });
     }
@@ -116,60 +194,7 @@ const vehicleRouter = `class et{
   }
 }`
 
-const transitRouter = `class TransitCostHeap{
-  items=[];
-  get length(){return this.items.length}
-  push(item){const items=this.items;let index=items.length;items.push(item);for(;index>0;){const parent=index-1>>1;if(items[parent].cost<=item.cost)break;items[index]=items[parent];index=parent}items[index]=item}
-  pop(){const items=this.items,top=items[0],last=items.pop();if(!items.length||!last)return top;let index=0;for(;;){const left=index*2+1;if(left>=items.length)break;const right=left+1,child=right<items.length&&items[right].cost<items[left].cost?right:left;if(items[child].cost>=last.cost)break;items[index]=items[child];index=child}items[index]=last;return top}
-}
-class yt{
-  data;walking;rides;transferPaths=new Map;
-  constructor(network,pois,routes){this.data=at(pois,routes);const activeStops=[...new Set(this.data.occurrences.map(occurrence=>occurrence.stopId))];this.walking=new ft(network,this.data.stops,activeStops);this.rides=this.data.occurrences.map(()=>[]);const dwellByMode={bus:25,train:120,tram:30,subway:60,ship:120,ferry:120};for(const route of this.data.routes){const speed=pt[route.mode]/3.6,dwellSeconds=dwellByMode[route.mode]??30;for(let index=1;index<route.occurrences.length;index++){const from=this.data.occurrences[route.occurrences[index-1]],to=this.data.occurrences[route.occurrences[index]],distance=to.position.progress-from.position.progress;if(distance<.1)continue;const coordinates=dt(this.data,from,to),seconds=distance/speed+dwellSeconds;this.rides[from.id].push({to:to.id,distance,seconds,dwellSeconds,coordinates});this.rides[to.id].push({to:from.id,distance,seconds,dwellSeconds,coordinates:coordinates.slice().reverse()})}}}
-  transfers(stopId){let result=this.transferPaths.get(stopId);return result||(result=this.walking.fromStop(stopId,Infinity),this.transferPaths.set(stopId,result),result)}
-  objective(strategy,state){return strategy==="least-walking"?state.walkingDistance*1e6+state.seconds:state.transfers*1e12+state.seconds*1000+state.walkingDistance}
-  routeOne(origin,destination,strategy){
-    if(!this.data.occurrences.length)return{reason:"no-service"};
-    const access=input=>{const best=new Map,points=D(input,point=>this.walking.index.nearest(point,v.walkingSnapMeters)?.distance??null,v.walkingSnapMeters);for(const point of points)for(const[stopId,walk]of this.walking.fromPlace(point,v.walkingAccessMeters))if(walk.seconds<(best.get(stopId)?.seconds??1/0))best.set(stopId,walk);return best};
-    const origins=access(origin),destinations=access(destination);
-    if(!origins.size||!destinations.size)return{reason:"access"};
-    const count=this.data.occurrences.length,stateCount=count*count*2,key=(occurrence,layer,boarded)=>((layer-1)*count+occurrence)*2+Number(boarded);
-    const costs=new Float64Array(stateCount).fill(1/0),states=Array(stateCount),heap=new TransitCostHeap;
-    const update=(stateKey,cost,state)=>{if(cost>=costs[stateKey])return;costs[stateKey]=cost;states[stateKey]=state;heap.push({key:stateKey,cost})};
-    for(const[stopId,walk]of origins)for(const occurrence of this.data.occurrencesByStop[stopId]){const state={previous:null,legs:walk.distance>.1?[$(walk)]:[],seconds:walk.seconds,walkingDistance:walk.distance,transfers:0};update(key(occurrence,1,false),this.objective(strategy,state),state)}
-    let bestKey=-1,bestCost=1/0,bestAccess=null;
-    while(heap.length){
-      const current=heap.pop();
-      if(current.cost!==costs[current.key]||current.cost>=bestCost)continue;
-      const layer=Math.floor(current.key/(count*2))+1,occurrence=Math.floor(current.key/2)%count,boarded=current.key%2===1;
-      const entry=states[current.key],occ=this.data.occurrences[occurrence],route=this.data.routes[occ.routeId],stop=this.data.stops[occ.stopId],destinationWalk=destinations.get(occ.stopId);
-      if(boarded&&destinationWalk){
-        const state={seconds:entry.seconds+destinationWalk.seconds,walkingDistance:entry.walkingDistance+destinationWalk.distance,transfers:layer-1};
-        const finalCost=this.objective(strategy,state);
-        if(finalCost<bestCost){bestCost=finalCost;bestKey=current.key;bestAccess=destinationWalk}
-      }
-      for(const ride of this.rides[occurrence]){
-        const next=this.data.occurrences[ride.to],nextState={previous:current.key,legs:[{kind:"ride",distance:ride.distance,seconds:ride.seconds,dwellSeconds:ride.dwellSeconds,coordinates:ride.coordinates,routeId:route.id,routeName:route.name,mode:route.mode,color:route.color,fromStop:stop.name,toStop:this.data.stops[next.stopId].name}],seconds:entry.seconds+ride.seconds,walkingDistance:entry.walkingDistance,transfers:layer-1};
-        update(key(ride.to,layer,true),this.objective(strategy,nextState),nextState)
-      }
-      if(layer<count&&boarded)for(const[transferStop,distance]of this.transfers(occ.stopId))for(const nextOccurrence of this.data.occurrencesByStop[transferStop]){
-        if(this.data.occurrences[nextOccurrence].routeId===occ.routeId)continue;
-        const transferPoint=this.data.stops[transferStop],nextState={previous:current.key,legs:distance.distance>.1?[$(distance)]:[],seconds:entry.seconds+distance.seconds,walkingDistance:entry.walkingDistance+distance.distance,transfers:layer};
-        update(key(nextOccurrence,layer+1,false),this.objective(strategy,nextState),nextState)
-      }
-    }
-    if(bestKey<0||!bestAccess)return{reason:"disconnected"};
-    const legs=[];for(let cursor=bestKey;states[cursor]!==undefined;){const state=states[cursor];legs.push(state.legs);if(state.previous===null)break;cursor=state.previous}
-    const merged=mt([...legs.reverse().flat(),...bestAccess.distance>.1?[$(bestAccess,bestAccess.coordinates.slice().reverse())]:[]]);
-    return{journey:{strategy,legs:merged,distance:merged.reduce((total,leg)=>total+leg.distance,0),seconds:merged.reduce((total,leg)=>total+leg.seconds,0),walkingDistance:merged.filter(leg=>leg.kind==="walk").reduce((total,leg)=>total+leg.distance,0),transfers:states[bestKey].transfers,assumptions:["stops inferred from route geometry","bidirectional service","mode-specific stop dwell time","no fixed wait or transfer penalty","no transfer walking distance limit"]}};
-  }
-  route(origin,destination){
-    const journeys=[this.routeOne(origin,destination,"least-walking"),this.routeOne(origin,destination,"fewest-transfers")].filter(result=>result.journey).map(result=>result.journey);
-    if(!journeys.length)return this.routeOne(origin,destination,"least-walking");
-    return{journeys,journey:journeys[0]};
-  }
-}`
-
-const subwayTransitRouter = `const SUBWAY_STATION_WALK_SECONDS=180;
+const transitRouter = `const SUBWAY_STATION_WALK_SECONDS=180;
 class TransitCostHeap{
   items=[];
   get length(){return this.items.length}
@@ -177,7 +202,7 @@ class TransitCostHeap{
   pop(){const items=this.items,top=items[0],last=items.pop();if(!items.length||!last)return top;let index=0;for(;;){const left=index*2+1;if(left>=items.length)break;const right=left+1,child=right<items.length&&items[right].cost<items[left].cost?right:left;if(items[child].cost>=last.cost)break;items[index]=items[child];index=child}items[index]=last;return top}
 }
 class yt{
-  data;walking;rides;transferPaths=new Map;entrances=[];coveredSubwayStops=new Set;stationPlatforms=new Map;
+  data;walking;rides;entrances=[];coveredSubwayStops=new Set;stationPlatforms=new Map;
   constructor(network,pois,routes,entranceTable){
     this.data=at(pois,routes);
     const stopCount=this.data.stops.length,stopBySource=new Map(this.data.stops.map(stop=>[stop.sourceId,stop]));
@@ -210,101 +235,11 @@ class yt{
       }
     }
   }
-  transfers(stopId){
-    let result=this.transferPaths.get(stopId);
-    if(!result){
-      result=this.walking.fromStop(stopId,Infinity);
-      for(const key of result.keys())if(key>=this.data.stops.length)result.delete(key);
-      const from=this.data.stops[stopId];
-      for(const toStopId of this.stationPlatforms.get(stopId)??[]){
-        if(toStopId===stopId)continue;
-        const to=this.data.stops[toStopId],meters=j(from.point,to.point),existing=result.get(toStopId);
-        if(existing&&existing.distance<=meters*1.25)continue;
-        result.set(toStopId,{distance:meters,seconds:meters/v.walkingMetersPerSecond,coordinates:[from.point,to.point],stationTransfer:true});
-      }
-      this.transferPaths.set(stopId,result);
-    }
-    return result;
-  }
-  objective(strategy,state){return strategy==="least-walking"?state.walkingDistance*1e6+state.seconds:strategy==="fewest-transfers"?state.transfers*1e12+state.seconds*1000+state.walkingDistance:state.seconds*1000+state.transfers}
   accessScore(strategy,access){return strategy==="least-walking"?access.distance*1e6+access.seconds:access.seconds*1000}
   stationWalk(fromPoint,toPoint,entrance){
     return{kind:"station",distance:0,seconds:SUBWAY_STATION_WALK_SECONDS,coordinates:[fromPoint,toPoint],stationName:entrance.stationName,entranceId:entrance.id,entranceName:entrance.name};
   }
   access(input,strategy){
-    const best=new Map,stopCount=this.data.stops.length,walks=this.walking.fromPlace(input,v.walkingAccessMeters);
-    const add=(stopId,access)=>{const existing=best.get(stopId);if(!existing||this.accessScore(strategy,access)<this.accessScore(strategy,existing))best.set(stopId,access)};
-    for(const[key,walk]of walks){
-      if(key<stopCount){
-        const stop=this.data.stops[key];
-        if(stop.mode==="subway"&&this.coveredSubwayStops.has(key))continue;
-        add(key,{distance:walk.distance,seconds:walk.seconds,coordinates:walk.coordinates,entrance:null});
-        continue;
-      }
-      const entrance=this.entrances[key-stopCount];
-      if(!entrance)continue;
-      for(const stopId of entrance.platformStopIds){
-        add(stopId,{distance:walk.distance,seconds:walk.seconds+SUBWAY_STATION_WALK_SECONDS,coordinates:walk.coordinates,entrance,stationWalkSeconds:SUBWAY_STATION_WALK_SECONDS});
-      }
-    }
-    return best;
-  }
-  routeOne(origin,destination,strategy){
-    if(!this.data.occurrences.length)return{reason:"no-service"};
-    const origins=this.access(origin,strategy),destinations=this.access(destination,strategy),
-      estimatedAccess=[...origins.values(),...destinations.values()].some(access=>access.estimated===true);
-    if(!origins.size||!destinations.size)return{reason:"access",debug:{origin:origins.debug,destination:destinations.debug}};
-    const count=this.data.occurrences.length,stateCount=count*count*2,key=(occurrence,layer,boarded)=>((layer-1)*count+occurrence)*2+Number(boarded);
-    const costs=new Float64Array(stateCount).fill(1/0),states=Array(stateCount),heap=new TransitCostHeap;
-    const update=(stateKey,cost,state)=>{if(cost>=costs[stateKey])return;costs[stateKey]=cost;states[stateKey]=state;heap.push({key:stateKey,cost})};
-    for(const[stopId,walk]of origins)for(const occurrence of this.data.occurrencesByStop[stopId]){
-      const legs=[];
-      if(walk.distance>.1)legs.push($(walk));
-      if(walk.entrance)legs.push(this.stationWalk(walk.entrance.coordinates,this.data.stops[stopId].point,walk.entrance));
-      const state={previous:null,legs,seconds:walk.seconds,walkingDistance:walk.distance,transfers:0};
-      update(key(occurrence,1,false),this.objective(strategy,state),state);
-    }
-    let bestKey=-1,bestCost=1/0,bestEgress=null;
-    while(heap.length){
-      const current=heap.pop();
-      if(current.cost!==costs[current.key]||current.cost>=bestCost)continue;
-      const layer=Math.floor(current.key/(count*2))+1,occurrence=Math.floor(current.key/2)%count,boarded=current.key%2===1;
-      const entry=states[current.key],occ=this.data.occurrences[occurrence],route=this.data.routes[occ.routeId],stop=this.data.stops[occ.stopId],destinationWalk=destinations.get(occ.stopId);
-      if(boarded&&destinationWalk){
-        const state={seconds:entry.seconds+destinationWalk.seconds,walkingDistance:entry.walkingDistance+destinationWalk.distance,transfers:layer-1};
-        const finalCost=this.objective(strategy,state);
-        if(finalCost<bestCost){
-          const egress=[];
-          if(destinationWalk.entrance)egress.push(this.stationWalk(stop.point,destinationWalk.entrance.coordinates,destinationWalk.entrance));
-          if(destinationWalk.distance>.1)egress.push($(destinationWalk,destinationWalk.coordinates.slice().reverse()));
-          bestCost=finalCost;
-          bestKey=current.key;
-          bestEgress={legs:egress,seconds:destinationWalk.seconds,walkingDistance:destinationWalk.distance};
-        }
-      }
-      for(const ride of this.rides[occurrence]){
-        const next=this.data.occurrences[ride.to],nextState={previous:current.key,legs:[{kind:"ride",distance:ride.distance,seconds:ride.seconds,dwellSeconds:ride.dwellSeconds,coordinates:ride.coordinates,routeId:route.id,routeName:route.name,mode:route.mode,color:route.color,fromStop:stop.name,toStop:this.data.stops[next.stopId].name}],seconds:entry.seconds+ride.seconds,walkingDistance:entry.walkingDistance,transfers:layer-1};
-        update(key(ride.to,layer,true),this.objective(strategy,nextState),nextState);
-      }
-      if(layer<count&&boarded)for(const[transferStop,distance]of this.transfers(occ.stopId))for(const nextOccurrence of this.data.occurrencesByStop[transferStop]){
-        if(this.data.occurrences[nextOccurrence].routeId===occ.routeId)continue;
-        const nextState={previous:current.key,legs:distance.distance>.1?[$(distance)]:[],seconds:entry.seconds+distance.seconds,walkingDistance:entry.walkingDistance+distance.distance,transfers:layer};
-        update(key(nextOccurrence,layer+1,false),this.objective(strategy,nextState),nextState);
-      }
-    }
-    if(bestKey<0||!bestEgress)return{reason:"disconnected",debug:{origin:origins.debug,destination:destinations.debug}};
-    const legs=[];for(let cursor=bestKey;states[cursor]!==undefined;){const state=states[cursor];legs.push(state.legs);if(state.previous===null)break;cursor=state.previous}
-    const merged=mt([...legs.reverse().flat(),...bestEgress.legs]);
-    return{journey:{strategy,legs:merged,distance:merged.reduce((total,leg)=>total+leg.distance,0),seconds:merged.reduce((total,leg)=>total+leg.seconds,0),walkingDistance:merged.filter(leg=>leg.kind==="walk").reduce((total,leg)=>total+leg.distance,0),transfers:states[bestKey].transfers,estimatedAccess,accessDebug:{origin:origins.debug,destination:destinations.debug},assumptions:["stops inferred from route geometry","bidirectional service","mode-specific stop dwell time","subway access chooses the fastest entrance plus 3-minute station walk","missing pedestrian links use a 1.25x straight-line estimate","no fixed wait or transfer penalty","no transfer walking distance limit"]}};
-  }
-  route(origin,destination){
-    const journeys=[this.routeOne(origin,destination,"shortest-time"),this.routeOne(origin,destination,"least-walking"),this.routeOne(origin,destination,"fewest-transfers")].filter(result=>result.journey).map(result=>result.journey);
-    if(!journeys.length)return this.routeOne(origin,destination,"shortest-time");
-    return{journeys,journey:journeys[0]};
-  }
-}`
-
-const subwayEntranceAccess = `  access(input,strategy){
     const best=new Map,subwayFallback=new Map,stopCount=this.data.stops.length,
       accessSamples=D(input,point=>this.walking.index.nearest(point,v.walkingAccessMeters)?.distance??null,v.walkingAccessMeters),
       walkCandidates=accessSamples.map(point=>({point,...this.walking.walkDiagnostics(point,v.walkingAccessMeters)})).filter(candidate=>candidate.distance!==null),
@@ -360,104 +295,145 @@ const subwayEntranceAccess = `  access(input,strategy){
     best.debug={inputType:input?.type??typeof input,walkSamplePoints:accessSamples.length,walkSnapPoints:graphPoints.length,nearestWalkMeters:nearestWalk?.distance??null,nearestWalkFeatureId:nearestWalk?.featureId??null,nearestWalkComponent:nearestWalk?.component??null,nearestWalkComponentNodes:nearestWalk?.componentNodes??0,graphWalks:walks.size,graphStops,entranceWalks,directEntrances,directStops,directPlatforms,subwayFallbackStops:subwayFallback.size,accessStops:best.size,entrancesAvailable:this.entrances.length,coveredSubwayStops:this.coveredSubwayStops.size,candidateStops:stopCount,estimatedAccess:[...best.values()].some(access=>access.estimated===true)};
     return best;
   }
-`
-
-const subwayTransferPaths = `  transfers(stopId){
-    let result=this.transferPaths.get(stopId);
-    if(!result){
-      result=this.walking.fromStop(stopId,Infinity);
-      for(const key of result.keys())if(key>=this.data.stops.length)result.delete(key);
-      const from=this.data.stops[stopId];
-      for(const toStopId of this.stationPlatforms.get(stopId)??[]){
-        if(toStopId===stopId)continue;
-        const to=this.data.stops[toStopId],meters=j(from.point,to.point),existing=result.get(toStopId);
-        if(existing&&existing.distance<=meters*1.25)continue;
-        result.set(toStopId,{distance:meters,seconds:meters/v.walkingMetersPerSecond,coordinates:[from.point,to.point],stationTransfer:true});
+  routeOne(origin,destination,strategy){
+    if(!this.data.occurrences.length)return{reason:"no-service"};
+    const origins=this.access(origin,strategy),destinations=this.access(destination,strategy),estimatedAccess=[...origins.values(),...destinations.values()].some(access=>access.estimated===true);
+    if(!origins.size||!destinations.size)return{reason:"access",debug:{origin:origins.debug,destination:destinations.debug}};
+    const count=this.data.occurrences.length,walkAdj=this.walking.adjacency,transitStates=count*2,totalStates=transitStates+walkAdj.length;
+    const occKey=(occurrence,boarded)=>occurrence*2+(boarded?1:0),walkKey=walkNode=>transitStates+walkNode;
+    const costs=new Float64Array(totalStates).fill(1/0),secArr=new Float64Array(totalStates),walkArr=new Float64Array(totalStates);
+    const xferArr=new Int32Array(totalStates),prevKey=new Int32Array(totalStates).fill(-1),stepKind=new Uint8Array(totalStates),stepData=Array(totalStates);
+    const heap=new TransitCostHeap,walkSpeed=v.walkingMetersPerSecond;
+    const score=(seconds,walkingDistance,transfers)=>strategy==="least-walking"?walkingDistance*1e6+seconds+transfers*1e-3:strategy==="fewest-transfers"?transfers*1e12+seconds*1000+walkingDistance:seconds*1000+transfers;
+    const relax=(stateKey,seconds,walkingDistance,transfers,fromKey,kind,data)=>{
+      const c=score(seconds,walkingDistance,transfers);
+      if(c>=costs[stateKey])return;
+      costs[stateKey]=c;secArr[stateKey]=seconds;walkArr[stateKey]=walkingDistance;xferArr[stateKey]=transfers;
+      prevKey[stateKey]=fromKey;stepKind[stateKey]=kind;stepData[stateKey]=data;
+      heap.push({key:stateKey,cost:c});
+    };
+    for(const[stopId,walk]of origins)for(const occurrence of this.data.occurrencesByStop[stopId]){
+      const legs=[];
+      if(walk.distance>.1)legs.push($(walk));
+      if(walk.entrance)legs.push(this.stationWalk(walk.entrance.coordinates,this.data.stops[stopId].point,walk.entrance));
+      relax(occKey(occurrence,false),walk.seconds,walk.distance,0,-1,0,legs);
+    }
+    let bestKey=-1,bestCost=1/0,bestEgress=null;
+    const stopCount=this.data.stops.length,maxTransfers=15;
+    while(heap.length){
+      const current=heap.pop(),k=current.key;
+      if(current.cost!==costs[k]||current.cost>=bestCost)continue;
+      const curSec=secArr[k],curWalk=walkArr[k],curXfer=xferArr[k];
+      if(k<transitStates){
+        const occurrence=k>>1,boarded=(k&1)===1,occ=this.data.occurrences[occurrence],stop=this.data.stops[occ.stopId];
+        if(boarded){
+          const destinationWalk=destinations.get(occ.stopId);
+          if(destinationWalk){
+            const finalCost=score(curSec+destinationWalk.seconds,curWalk+destinationWalk.distance,curXfer);
+            if(finalCost<bestCost){
+              const egress=[];
+              if(destinationWalk.entrance)egress.push(this.stationWalk(stop.point,destinationWalk.entrance.coordinates,destinationWalk.entrance));
+              if(destinationWalk.distance>.1)egress.push($(destinationWalk,destinationWalk.coordinates.slice().reverse()));
+              bestCost=finalCost;bestKey=k;bestEgress={legs:egress,seconds:destinationWalk.seconds,walkingDistance:destinationWalk.distance};
+            }
+          }
+        }
+        const rides=this.rides[occurrence];
+        for(let i=0;i<rides.length;i++){
+          const ride=rides[i];
+          relax(occKey(ride.to,true),curSec+ride.seconds,curWalk,curXfer,k,1,ride);
+        }
+        if(boarded&&curXfer<maxTransfers){
+          const nextXfer=curXfer+1;
+          const sameStopOccs=this.data.occurrencesByStop[occ.stopId];
+          for(let i=0;i<sameStopOccs.length;i++){
+            const nextOcc=sameStopOccs[i];
+            if(this.data.occurrences[nextOcc].routeId===occ.routeId)continue;
+            relax(occKey(nextOcc,false),curSec,curWalk,nextXfer,k,5,null);
+          }
+          const platformPeers=this.stationPlatforms.get(occ.stopId);
+          if(platformPeers){
+            for(let i=0;i<platformPeers.length;i++){
+              const toStopId=platformPeers[i];
+              if(toStopId===occ.stopId)continue;
+              const toStop=this.data.stops[toStopId],meters=j(stop.point,toStop.point),secs=meters/walkSpeed;
+              const xferObj={distance:meters,seconds:secs,coordinates:[stop.point,toStop.point]};
+              const peerOccs=this.data.occurrencesByStop[toStopId];
+              for(let p=0;p<peerOccs.length;p++){
+                const nextOcc=peerOccs[p];
+                if(this.data.occurrences[nextOcc].routeId===occ.routeId)continue;
+                relax(occKey(nextOcc,false),curSec+secs,curWalk+meters,nextXfer,k,6,xferObj);
+              }
+            }
+          }
+          const stopNode=this.walking.stopNodes[occ.stopId];
+          if(stopNode!==null)relax(walkKey(stopNode),curSec,curWalk,nextXfer,k,2,occ.routeId);
+        }
+      }else{
+        const u=k-transitStates,stopId=this.walking.stopAtNode.get(u);
+        if(stopId!==undefined&&stopId<stopCount){
+          const alightedRouteId=stepKind[k]===2?stepData[k]:-1;
+          const stopOccs=this.data.occurrencesByStop[stopId];
+          for(let i=0;i<stopOccs.length;i++){
+            const nextOcc=stopOccs[i];
+            if(alightedRouteId>=0&&this.data.occurrences[nextOcc].routeId===alightedRouteId)continue;
+            relax(occKey(nextOcc,false),curSec,curWalk,curXfer,k,4,null);
+          }
+        }
+        const edges=walkAdj[u];
+        for(let i=0;i<edges.length;i++){
+          const edge=edges[i],d=edge.distance;
+          relax(walkKey(edge.to),curSec+d/walkSpeed,curWalk+d,curXfer,k,3,edge);
+        }
       }
-      this.transferPaths.set(stopId,result);
     }
-    return result;
+    if(bestKey<0||!bestEgress)return{reason:"disconnected",debug:{origin:origins.debug,destination:destinations.debug}};
+    const trace=[];
+    for(let cursor=bestKey;cursor>=0;cursor=prevKey[cursor])trace.push({key:cursor,from:prevKey[cursor],kind:stepKind[cursor],data:stepData[cursor]});
+    trace.reverse();
+    const legs=[],walkBuf=[];
+    const flushWalk=()=>{
+      if(!walkBuf.length)return;
+      let dist=0;
+      for(let i=0;i<walkBuf.length;i++)dist+=walkBuf[i].distance;
+      if(dist>.1)legs.push({kind:"walk",distance:dist,seconds:dist/walkSpeed,coordinates:lt(walkBuf)});
+      walkBuf.length=0;
+    };
+    for(let i=0;i<trace.length;i++){
+      const step=trace[i];
+      if(step.kind===0){
+        flushWalk();
+        for(const leg of step.data)legs.push(leg);
+      }else if(step.kind===1){
+        flushWalk();
+        const ride=step.data,fromOcc=this.data.occurrences[step.from>>1],toOcc=this.data.occurrences[step.key>>1],route=this.data.routes[fromOcc.routeId];
+        legs.push({kind:"ride",distance:ride.distance,seconds:ride.seconds,dwellSeconds:ride.dwellSeconds,coordinates:ride.coordinates,routeId:route.id,routeName:route.name,mode:route.mode,color:route.color,fromStop:this.data.stops[fromOcc.stopId].name,toStop:this.data.stops[toOcc.stopId].name});
+      }else if(step.kind===3){
+        walkBuf.push(step.data);
+      }else if(step.kind===6){
+        flushWalk();
+        if(step.data.distance>.1)legs.push($(step.data));
+      }else{
+        flushWalk();
+      }
+    }
+    flushWalk();
+    const merged=mt([...legs,...bestEgress.legs]);
+    return{journey:{strategy,legs:merged,distance:merged.reduce((total,leg)=>total+leg.distance,0),seconds:merged.reduce((total,leg)=>total+leg.seconds,0),walkingDistance:merged.filter(leg=>leg.kind==="walk").reduce((total,leg)=>total+leg.distance,0),transfers:xferArr[bestKey],estimatedAccess,accessDebug:{origin:origins.debug,destination:destinations.debug},assumptions:["stops inferred from route geometry","bidirectional service","mode-specific stop dwell time","subway access chooses the fastest entrance plus 3-minute station walk","missing pedestrian links use a 1.25x straight-line estimate","no fixed wait or transfer penalty","no transfer walking distance limit"]}};
   }
-`
+  route(origin,destination){
+    const first=this.routeOne(origin,destination,"shortest-time");
+    if(!first.journey)return first;
+    const journeys=[first.journey];
+    for(const strategy of["least-walking","fewest-transfers"]){
+      const result=this.routeOne(origin,destination,strategy);
+      if(result.journey)journeys.push(result.journey);
+    }
+    return{journeys,journey:journeys[0]};
+  }
+}`
 
-function applyNavigationPenalties(source) {
-  if (source.includes('applyTrafficLights(pois)')) return source
-  source = replaceExact(
-    source,
-    'mode;adjacency=[];segments=[];excluded={geometry:0,direction:0,speed:0,length:0};endpointNodes=new Map;',
-    'mode;adjacency=[];segments=[];excluded={geometry:0,direction:0,speed:0,length:0};endpointNodes=new Map;signalNodes=new Set();signalPenaltySeconds=20;',
-    'traffic signal state',
-  )
-  source = replaceExact(
-    source,
-    'nearest(point,maxDistance){let nearest=null;for(const segment of this.segments){const projection=H(point,segment.start,segment.end);if(projection.distance>maxDistance||nearest&&projection.distance>=nearest.distance)continue;nearest={segment,...projection}}return nearest}',
-    `nearest(point,maxDistance){let nearest=null;for(const segment of this.segments){const projection=H(point,segment.start,segment.end);if(projection.distance>maxDistance||nearest&&projection.distance>=nearest.distance)continue;nearest={segment,...projection}}return nearest}
-  applyTrafficLights(pois){
-    this.signalNodes.clear();
-    for(const feature of pois?.features??[]){
-      if(String(feature.properties?.Category??"").split(",").map(value=>value.trim()).indexOf("TrafficLight")<0||feature.geometry?.type!=="Point")continue;
-      const point=feature.geometry.coordinates,snap=this.nearest(point,50);
-      if(!snap)continue;
-      const node=j(point,snap.segment.start)<=j(point,snap.segment.end)?snap.segment.from:snap.segment.to;
-      this.signalNodes.add(node);
-    }
-  }
-  trafficSignalDelay(edge){return edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0}
-  trafficVolumeDelay(edge){return edge.kind==="access"?0:edge.seconds*Math.min(1.2,Math.max(0,edge.volume||0)/700)}
-  edgeEstimate(edge){return edge.seconds+this.trafficSignalDelay(edge)+this.trafficVolumeDelay(edge)}`,
-    'traffic penalty methods',
-  )
-  source = replaceExact(
-    source,
-    `const strategies=[
-      {strategy:"fastest",cost:edge=>edge.seconds},
-      {strategy:"shortest",cost:edge=>edge.distance},
-      {strategy:"avoid-traffic",cost:edge=>edge.seconds*(1+Math.min(2.5,Math.max(0,edge.volume||0)/400))},
-    ];`,
-    `const strategies=[
-      {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},
-      {strategy:"shortest",cost:edge=>edge.distance},
-      {strategy:"avoid-traffic",cost:edge=>this.edgeEstimate(edge)+this.trafficVolumeDelay(edge)*1.5},
-    ];`,
-    'penalized vehicle strategies',
-  )
-  source = replaceExact(
-    source,
-    `routes.push({
-        strategy:strategy.strategy,
-        distance:path.reduce((total,edge)=>total+edge.distance,0),
-        seconds:path.reduce((total,edge)=>total+edge.seconds,0),
-        accessDistance:path.filter(edge=>edge.kind==="access").reduce((total,edge)=>total+edge.distance,0),`,
-    `const signalPenalty=path.reduce((total,edge)=>total+this.trafficSignalDelay(edge),0),trafficDelay=path.reduce((total,edge)=>total+this.trafficVolumeDelay(edge),0);
-      routes.push({
-        strategy:strategy.strategy,
-        distance:path.reduce((total,edge)=>total+edge.distance,0),
-        seconds:path.reduce((total,edge)=>total+edge.seconds,0)+signalPenalty+trafficDelay,
-        signalPenalty,
-        trafficDelay,
-        accessDistance:path.filter(edge=>edge.kind==="access").reduce((total,edge)=>total+edge.distance,0),`,
-    'penalized vehicle totals',
-  )
-  source = replaceExact(
-    source,
-    'objective(strategy,state){return strategy==="least-walking"?state.walkingDistance*1e6+state.seconds:state.transfers*1e12+state.seconds*1000+state.walkingDistance}',
-    'objective(strategy,state){return strategy==="least-walking"?state.walkingDistance*1e6+state.seconds:strategy==="fewest-transfers"?state.transfers*1e12+state.seconds*1000+state.walkingDistance:state.seconds*1000+state.transfers}',
-    'shortest time transit objective',
-  )
-  source = replaceExact(
-    source,
-    'const journeys=[this.routeOne(origin,destination,"least-walking"),this.routeOne(origin,destination,"fewest-transfers")].filter(result=>result.journey).map(result=>result.journey);',
-    'const journeys=[this.routeOne(origin,destination,"least-walking"),this.routeOne(origin,destination,"fewest-transfers"),this.routeOne(origin,destination,"shortest-time")].filter(result=>result.journey).map(result=>result.journey);',
-    'shortest time transit journey',
-  )
-  source = replaceExact(
-    source,
-    'R=new yt(q,t.pois,t.routes),self.postMessage',
-    'R=new yt(q,t.pois,t.routes),B.applyTrafficLights(t.pois),self.postMessage',
-    'apply traffic lights',
-  )
-  return source
-}
+const workerMessageTail = `let B=null,R=null,RB=null,q=null,TP=null,TR=null,P="",SU=null;self.onmessage=h=>{const t=h.data;if(t.type==="init"){if(t.configVersion!==v.version)return;P=t.datasetId,q=t.network,SU=t.subwayEntrances??null,RB=null,TP=null,TR=null,B=new et("vehicle",t.network),applyRoadTraffic(B,t.network),B.roadTurns=indexRoadTurns(B,t.network),B.roadJunctionNodes=B.roadTurns.size?new Set(B.endpointNodes.values()):null,self.postMessage({type:"ready",datasetId:P,excluded:B.excluded});return}if(t.type==="transit-data"){if(P!==t.datasetId||t.configVersion!==v.version||!q)return;TP=t.pois,TR=t.routes,RB=null;try{try{R=new yt(q,t.pois,t.routes,SU)}catch(error){console.warn("Subway entrance routing disabled:",error instanceof Error?error.message:String(error)),SU=null,R=new yt(q,t.pois,t.routes,null)}B.applyTrafficLights(t.pois),self.postMessage({type:"transit-ready",datasetId:P,routes:R.data.routes.length,stops:R.data.occurrences.length,excluded:R.data.excluded})}catch(e){self.postMessage({type:"transit-error",datasetId:P,error:e instanceof Error?e.message:String(e)})}return}if(t.type==="route-transit"){if(!R||P!==t.datasetId||t.configVersion!==v.version){self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:t.datasetId,error:"대중교통 경로 데이터가 준비되지 않았습니다."});return}try{self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:P,outcome:(()=>{const primary=R.route(t.origin,t.destination);if(primary?.journey||!SU||!TP||!TR)return primary;if(!RB)RB=new yt(q,TP,TR,null);const fallback=RB.route(t.origin,t.destination);return fallback?.journey?{...fallback,entranceFallback:true}:primary})()})}catch(e){self.postMessage({type:"transit-result",requestId:t.requestId,datasetId:P,error:e instanceof Error?e.message:String(e)})}return}if(!B||P!==t.datasetId||t.configVersion!==v.version){self.postMessage({type:"error",requestId:t.requestId,datasetId:t.datasetId,error:"도로 데이터가 준비되지 않았습니다."});return}self.postMessage({type:"result",requestId:t.requestId,datasetId:P,outcome:B.route(t.origin,t.destination)})}})();`
 
 function applyWalkingGraphDiagnostics(source) {
   if (source.includes('walkDiagnostics(point,maxDistance)')) return source
@@ -529,95 +505,20 @@ function dedupeStringPropertyObject(source,startMarker,endMarker,label){
 
 for(const target of existing(workerTargets)){
   let source=await readFile(target,'utf8')
-  if(!source.includes('strategy:"avoid-traffic"')){
+  if(!source.includes('class CostHeap{')){
     const oldPathStart=source.indexOf('function tt('),oldPathEnd=source.indexOf('class et{',oldPathStart)
     if(oldPathStart<0||oldPathEnd<0)throw new Error('vehicle path search not found')
     source=source.slice(0,oldPathStart)+genericPathSearch+source.slice(oldPathEnd)
-    source=replaceRange(source,'class et{','const st={',vehicleRouter,'vehicle router')
-    source=replaceRange(source,'class yt{','let B=null',transitRouter,'transit router')
   }
-  if(!source.includes('fromStop(stopId,Infinity)'))source=replaceExact(source,'fromStop(stopId,300)','fromStop(stopId,Infinity)','remove transfer distance limit')
-  if(source.includes('stateCount=count*3*2'))source=source.replace('stateCount=count*3*2','stateCount=count*count*2')
-  if(source.includes('layer<3&&boarded'))source=source.replace('layer<3&&boarded','layer<count&&boarded')
+  source=replaceRange(source,'class et{','const st={',vehicleRouter,'vehicle router (spatial grid + dedupe + surface signals)')
+  source=source.replace('for(let o=Math.floor((n-e)/E);o<=Math.floor((n+e)/E);o++)for(let s=Math.floor((r-e)/E);s<=Math.floor((r+e)/E);s++)','const dx=e/Math.max(.1,Math.cos(t[1]*Math.PI/180));for(let o=Math.floor((n-dx)/E);o<=Math.floor((n+dx)/E);o++)for(let s=Math.floor((r-e)/E);s<=Math.floor((r+e)/E);s++)')
   source=source.replace('M=j(l[0],l.at(-1))<=1','M=j(l[0],l.at(-1))<=25')
-  source=source.replace('const dwellByMode={bus:25,train:60,tram:20,subway:35,ship:45,ferry:45}','const dwellByMode={bus:25,train:120,tram:30,subway:60,ship:120,ferry:120}')
-  source=source.replace('transfer walking limited to 300m','no transfer walking distance limit')
-  source=applyNavigationPenalties(source)
   source=applyWalkingGraphDiagnostics(source)
-  if(!source.includes('SUBWAY_STATION_WALK_SECONDS')){
-    source=replaceRange(source,'class TransitCostHeap{','let B=null',subwayTransitRouter,'subway entrance router')
-  }
-  const coveredSubwayBeforeEntrances=`      for(const stopId of platformStopIds)this.coveredSubwayStops.add(stopId);
-      for(const entrance of station.entrances??[]){
-        if(!Array.isArray(entrance.coordinates)||entrance.coordinates.length<2||!platformStopIds.length)continue;
-        this.entrances.push({id:stopCount+this.entrances.length,name:entrance.name||station.name,coordinates:entrance.coordinates,platformStopIds,stationId:station.id,stationName:station.name});
-      }`
-  const coveredSubwayAfterEntrances=`      const stationEntrances=[];
-      for(const entrance of station.entrances??[]){
-        if(!Array.isArray(entrance.coordinates)||entrance.coordinates.length<2||!platformStopIds.length)continue;
-        stationEntrances.push({id:stopCount+this.entrances.length+stationEntrances.length,name:entrance.name||station.name,coordinates:entrance.coordinates,platformStopIds,stationId:station.id,stationName:station.name});
-      }
-      if(!stationEntrances.length)continue;
-      for(const stopId of platformStopIds)this.coveredSubwayStops.add(stopId);
-      this.entrances.push(...stationEntrances);`
-  if(source.includes(coveredSubwayBeforeEntrances))source=replaceExact(source,coveredSubwayBeforeEntrances,coveredSubwayAfterEntrances,'subway stations without entrances')
-  else if(!source.includes(coveredSubwayAfterEntrances))throw new Error('subway station entrance coverage logic not found')
-  if(!source.includes('coveredSubwayStops=new Set;stationPlatforms=new Map;'))
-    source=replaceExact(
-      source,
-      'data;walking;rides;transferPaths=new Map;entrances=[];coveredSubwayStops=new Set;',
-      'data;walking;rides;transferPaths=new Map;entrances=[];coveredSubwayStops=new Set;stationPlatforms=new Map;',
-      'station platform transfer state',
-    )
-  if(!source.includes('for(const stopId of platformStopIds)this.stationPlatforms.set(stopId,platformStopIds);'))
-    source=replaceExact(
-      source,
-      '      const stationEntrances=[];',
-      '      for(const stopId of platformStopIds)this.stationPlatforms.set(stopId,platformStopIds);\n      const stationEntrances=[];',
-      'station platform transfer table',
-    )
-  source=replaceRange(source,'  transfers(stopId){','  objective(strategy,state){',subwayTransferPaths,'station platform transfers')
-  source=replaceRange(source,'  access(input,strategy){','  routeOne(origin,destination,strategy){',subwayEntranceAccess,'subway entrance access fallback')
-  if(!source.includes('estimatedAccess=[...origins.values(),...destinations.values()].some'))
-    source=replaceExact(
-      source,
-      'const origins=this.access(origin,strategy),destinations=this.access(destination,strategy);',
-      'const origins=this.access(origin,strategy),destinations=this.access(destination,strategy),estimatedAccess=[...origins.values(),...destinations.values()].some(access=>access.estimated===true);',
-      'estimated transit access state',
-    )
-  source=source.replace('if(!origins.size||!destinations.size)return{reason:"access"};','if(!origins.size||!destinations.size)return{reason:"access",debug:{origin:origins.debug,destination:destinations.debug}};')
-  source=source.replace('if(bestKey<0||!bestEgress)return{reason:"disconnected"};','if(bestKey<0||!bestEgress)return{reason:"disconnected",debug:{origin:origins.debug,destination:destinations.debug}};')
-  source=source.replace('transfers:states[bestKey].transfers,assumptions:', 'transfers:states[bestKey].transfers,estimatedAccess,assumptions:')
-  source=source.replace('transfers:states[bestKey].transfers,estimatedAccess,assumptions:', 'transfers:states[bestKey].transfers,estimatedAccess,accessDebug:{origin:origins.debug,destination:destinations.debug},assumptions:')
-  source=source.replace('let B=null,R=null,q=null,P="";','let B=null,R=null,q=null,P="",SU=null;')
-  source=source.replace('let B=null,R=null,q=null,P="",E=null;','let B=null,R=null,q=null,P="",SU=null;')
-  source=source.replace('P=t.datasetId,q=t.network,B=new et("vehicle",t.network)','P=t.datasetId,q=t.network,SU=t.subwayEntrances??null,B=new et("vehicle",t.network)')
-  source=source.replace('P=t.datasetId,q=t.network,E=t.subwayEntrances??null,B=new et("vehicle",t.network)','P=t.datasetId,q=t.network,SU=t.subwayEntrances??null,B=new et("vehicle",t.network)')
-  source=source.replace('R=new yt(q,t.pois,t.routes),B.applyTrafficLights','R=new yt(q,t.pois,t.routes,SU),B.applyTrafficLights')
-  source=source.replace('R=new yt(q,t.pois,t.routes,E),B.applyTrafficLights','R=new yt(q,t.pois,t.routes,SU),B.applyTrafficLights')
-  source=source.replace(
-    'R=new yt(q,t.pois,t.routes,SU),B.applyTrafficLights',
-    'try{R=new yt(q,t.pois,t.routes,SU)}catch(error){console.warn("Subway entrance routing disabled:",error instanceof Error?error.message:String(error)),SU=null,R=new yt(q,t.pois,t.routes,null)}B.applyTrafficLights',
-  )
-  source=source.replace('let B=null,R=null,q=null,P="",SU=null;','let B=null,R=null,RB=null,q=null,P="",SU=null;')
-  const fallbackRouterInit='RB=new yt(q,t.pois,t.routes,null);'
-  while(source.includes(fallbackRouterInit+fallbackRouterInit))
-    source=source.replace(fallbackRouterInit+fallbackRouterInit,fallbackRouterInit)
-  if(!source.includes(fallbackRouterInit+'try{try{R='))
-    source=source.replace('try{try{R=',fallbackRouterInit+'try{try{R=')
-  source=source.replace('SU=null,R=new yt(q,t.pois,t.routes,null)}B.applyTrafficLights','SU=null,R=RB}B.applyTrafficLights')
-  source=source.replace(
-    'outcome:R.route(t.origin,t.destination)',
-    'outcome:(()=>{const primary=R.route(t.origin,t.destination);if(primary?.journey||!RB||RB===R)return primary;const fallback=RB.route(t.origin,t.destination);return fallback?.journey?{...fallback,entranceFallback:true}:primary})()',
-  )
-  source=source.replace(
-    'const journeys=[this.routeOne(origin,destination,"least-walking"),this.routeOne(origin,destination,"fewest-transfers"),this.routeOne(origin,destination,"shortest-time")].filter(result=>result.journey).map(result=>result.journey);',
-    'const journeys=[this.routeOne(origin,destination,"shortest-time"),this.routeOne(origin,destination,"least-walking"),this.routeOne(origin,destination,"fewest-transfers")].filter(result=>result.journey).map(result=>result.journey);',
-  )
-  source=source.replace(
-    'if(!journeys.length)return this.routeOne(origin,destination,"least-walking");',
-    'if(!journeys.length)return this.routeOne(origin,destination,"shortest-time");',
-  )
+  const transitStartMarker=source.includes('const SUBWAY_STATION_WALK_SECONDS')?'const SUBWAY_STATION_WALK_SECONDS':source.includes('class TransitCostHeap{')?'class TransitCostHeap{':'class yt{'
+  source=replaceRange(source,transitStartMarker,'let B=null',transitRouter,'unified sparse transit router')
+  const tailStart=source.indexOf('let B=null')
+  if(tailStart<0)throw new Error('worker message tail not found')
+  source=source.slice(0,tailStart)+workerMessageTail
   source=source.replace('version:6','version:7')
   await writeFile(target,patchRoadTurnWorker(source))
   console.log(path.relative(projectRoot,target)+': navigation routes updated')

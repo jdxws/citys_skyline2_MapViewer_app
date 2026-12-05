@@ -54,14 +54,22 @@ export function patchRoadTurnWorker(source) {
     source = source.slice(0, start) + helpers + source.slice(end + endMarker.length)
   } else {
     source = replaceOne(source, 'class et{', helpers + '\nclass et{')
-    source = replaceOne(source, 'const path=tt(adjacency,source,sink,strategy.cost);',
-      'const path=tt(searchAdjacency,source,sink,strategy.cost);')
-    source = replaceOne(source, '    const strategies=[\n      {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},',
-      '    const searchAdjacency=roadTurnAdjacency(this,adjacency);\n    const strategies=[\n      {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},')
-    source = replaceOne(source, 'B=new et("vehicle",t.network),self.postMessage',
-      'B=new et("vehicle",t.network),B.roadTurns=indexRoadTurns(B,t.network),B.roadJunctionNodes=B.roadTurns.size?new Set(B.endpointNodes.values()):null,self.postMessage')
-    source = replaceOne(source, 'trafficSignalDelay(edge){return edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0}',
-      'trafficSignalDelay(edge){return edge.signalPenalty??(edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0)}')
+    if (source.includes('const path=tt(adjacency,source,sink,strategy.cost);')) {
+      source = replaceOne(source, 'const path=tt(adjacency,source,sink,strategy.cost);',
+        'const path=tt(searchAdjacency,source,sink,strategy.cost);')
+    }
+    if (!source.includes('const searchAdjacency=roadTurnAdjacency(this,adjacency);')) {
+      source = replaceOne(source, '    const strategies=[\n      {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},',
+        '    const searchAdjacency=roadTurnAdjacency(this,adjacency);\n    const strategies=[\n      {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},')
+    }
+    if (source.includes('B=new et("vehicle",t.network),self.postMessage')) {
+      source = replaceOne(source, 'B=new et("vehicle",t.network),self.postMessage',
+        'B=new et("vehicle",t.network),B.roadTurns=indexRoadTurns(B,t.network),B.roadJunctionNodes=B.roadTurns.size?new Set(B.endpointNodes.values()):null,self.postMessage')
+    }
+    if (source.includes('trafficSignalDelay(edge){return edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0}')) {
+      source = replaceOne(source, 'trafficSignalDelay(edge){return edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0}',
+        'trafficSignalDelay(edge){return edge.signalPenalty??(edge.kind!=="access"&&this.signalNodes.has(edge.to)?this.signalPenaltySeconds:0)}')
+    }
   }
 
   // Upgrade real per-direction traffic congestion support idempotently.

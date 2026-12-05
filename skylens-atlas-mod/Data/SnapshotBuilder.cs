@@ -98,17 +98,21 @@ namespace SkylensAtlas.Data
                 if (supplementalKey == null || supplementalKey == "terrain")
                     cartoFiles.Add(relative, info);
             }
-            if (!Directory.Exists(stylesDirectory))
-                throw new DirectoryNotFoundException("Carto styles are missing: " + stylesDirectory);
-            var styleFiles = Directory.GetFiles(stylesDirectory, "*", SearchOption.AllDirectories)
-                .Select(path => new
-                {
-                    Path = path,
-                    Relative = path.Substring(stylesDirectory.Length)
-                    .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    .Replace(Path.DirectorySeparatorChar, '/')
-                })
-                .OrderBy(item => item.Relative, StringComparer.Ordinal).ToArray();
+            var styleFiles = Array.Empty<(string Path, string Relative)>();
+            if (Directory.Exists(stylesDirectory))
+            {
+                styleFiles = Directory.GetFiles(stylesDirectory, "*", SearchOption.AllDirectories)
+                    .Select(path => (
+                        Path: path,
+                        Relative: path.Substring(stylesDirectory.Length)
+                            .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                            .Replace(Path.DirectorySeparatorChar, '/')))
+                    .OrderBy(item => item.Relative, StringComparer.Ordinal).ToArray();
+            }
+            else
+            {
+                Mod.Log.Warn("Optional Carto styles directory was not found; continuing without Styles/: " + stylesDirectory);
+            }
             foreach (var style in styleFiles)
             {
                 cancellation.ThrowIfCancellationRequested();

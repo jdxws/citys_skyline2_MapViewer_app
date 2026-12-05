@@ -1,5 +1,12 @@
 # SKYLENS Atlas Release Notes
 
+## 0.1.5
+
+- **Cities: Skylines II `1.7.0f1` Compatibility**: Updated target game version to `1.7.*`; added automatic managed C# job fallback around `Carto <= 1.0.18` export on CS2 `1.7+` to prevent native Burst struct-layout crashes; respected `CarLaneData.m_RestrictedCarTypes` for personal car lanes; prioritized running assembly web root over stale mod cache.
+- **True-Elevation 3D Tunnels & Mountain Portals**: Renders road, rail, and pathway tunnels at true world elevation inside the shared 3D WebGL depth buffer so buried/mountain tunnels are naturally occluded beneath terrain instead of draping over mountain ridges, adds 3D concrete portals at mountain entrances, hides terrain-draped 2D tunnel lines/arrows/labels/polygons in 3D mode, and restores them in 2D and flat PNG exports.
+- **Megacity Transit & Driving Routing Fixes**: Replaced the `O(N^2)` transit router with a unified sparse-graph TypedArray Dijkstra engine and added a latitude-corrected 100 m signal spatial grid (eliminating megacity transit OOM/hang/white screens and cutting worker init from ~47 s to < 1 s); deduplicated consecutive 2D-identical 3D slope vertices and prevented surface traffic lights from snapping onto underground tunnels so driving routes properly use tunnels.
+- **Lower Export Peak Memory**: Switched `SubwayEntranceBuilder`, `RoadTurnExport`, and `RoadTrafficExport` to single-pass streaming `JsonTextReader` parsing and hardened file replacement and optional Carto/style guards.
+
 ## 0.1.4
 
 - **3D Elevated Roads, Bridges & High-Detail 3D Mode**: Renders elevated highways, stacked interchanges, river bridges, rail/subway viaducts, and pedestrian overpasses in true 3D (smooth sloped decks, raised barriers, box-girder walls, undersides, and piers) using a shared-depth WebGL 3D layer — supporting both standard roads and **High-Detail Roads** (`Network_Boundary` 3D polygon decks) as well as 3D PNG exports.

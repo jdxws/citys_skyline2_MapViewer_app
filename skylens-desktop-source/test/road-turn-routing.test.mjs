@@ -162,3 +162,102 @@ test('unlisted degree-2 highway segment joint cannot invent a mid-road U-turn', 
   assert(result.coordinates.some(segment => segment.some(point => point[0] === northEnd[0] && point[1] === northEnd[1])))
   assert(result.distance > 2000)
 })
+
+test('3D duplicate XY slope vertices do not sever tunnels or highway approaches', () => {
+  const a = [0, 0, 410], b = [0.002, 0, 405], c = [0.005, 0, 395], d = [0.008, 0, 405]
+  const features = [
+    // Approach with consecutive identical XY differing only in elevation Z (Carto 9-decimal rounding on slopes)
+    line([a, [0, 0, 409.5], [0.001, 0, 407], b], 'Both', { Form: 'Elevated', Category: 'Highway', Limit: 100 }),
+    // Tunnel segment with duplicate XY vertex mid-polyline
+    line([b, [0.0035, 0, 398], [0.0035, 0, 397.8], c], 'Both', { Form: 'Tunnel', Category: 'Highway', Limit: 100 }),
+    // Exit ramp
+    line([c, [0.0065, 0, 400], d, [0.008, 0, 405.2]], 'Both', { Form: 'Normal', Category: 'Highway', Limit: 100 }),
+  ]
+  const route = startWorker(features, [])
+  const result = route([0.0005, 0], [0.0075, 0]).route
+  assert.deepEqual(result.featureIds, [0, 1, 2])
+})
+
+test('surface traffic lights do not snap onto underground tunnels', () => {
+  const inbox = []
+  const self = { postMessage: message => inbox.push(structuredClone(message)) }
+  const context = vm.createContext({ self, console })
+  vm.runInContext(worker, context)
+  const features = [
+    line([[0, 0, 380], [0.005, 0, 380], [0.01, 0, 380]], 'Both', { Form: 'Tunnel', Category: 'Highway', Limit: 100 }),
+    line([[0.005, -0.002, 410], [0.005, 0, 410], [0.005, 0.002, 410]], 'Both', { Form: 'Normal', Category: 'Small', Limit: 40 }),
+  ]
+  const init = { datasetId: '0123456789abcdef', configVersion: 7 }
+  self.onmessage({ data: { ...init, type: 'init', network: { type: 'FeatureCollection', features } } })
+  assert.equal(inbox.pop().type, 'ready')
+  const pois = {
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [0.005, 0] },
+      properties: { Object: 'POIPublic', Category: 'TrafficLight', Name: 'Surface Signal' },
+    }],
+  }
+  self.onmessage({ data: { ...init, type: 'transit-data', pois, routes: { type: 'FeatureCollection', features: [] } } })
+  assert.equal(inbox.pop().type, 'transit-ready')
+  self.onmessage({ data: { ...init, type: 'route', requestId: 2, origin: [0.001, 0], destination: [0.009, 0] } })
+  const outcome = inbox.pop().outcome
+  assert.deepEqual(outcome.route.featureIds, [0])
+  assert.equal(outcome.route.signalPenalty, 0)
+})
+
+test('large transit network (3200 stop occurrences) routes fast without OOM for connected and disconnected queries', () => {
+  const inbox = []
+  const self = { postMessage: message => inbox.push(structuredClone(message)) }
+  const context = vm.createContext({ self, console })
+  vm.runInContext(worker, context)
+  const gridN = 40
+  const network = { type: 'FeatureCollection', features: [] }
+  const pois = { type: 'FeatureCollection', features: [] }
+  const routes = { type: 'FeatureCollection', features: [] }
+  for (let y = 0; y < gridN; y++) {
+    network.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[0, y * 0.002], [(gridN - 1) * 0.002, y * 0.002]] }, properties: { Object: 'Pathway', Direction: 'Both' } })
+  }
+  for (let x = 0; x < gridN; x++) {
+    network.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[x * 0.002, 0], [x * 0.002, (gridN - 1) * 0.002]] }, properties: { Object: 'Pathway', Direction: 'Both' } })
+  }
+  for (let y = 0; y < gridN; y++) for (let x = 0; x < gridN; x++) {
+    pois.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [x * 0.002, y * 0.002] }, properties: { Object: 'POITransport', Category: 'StopBus', Name: `S_${x}_${y}` } })
+  }
+  for (let y = 0; y < gridN; y++) {
+    const coords = []; for (let x = 0; x < gridN; x++) coords.push([x * 0.002, y * 0.002])
+    routes.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { Object: 'RoutePassenger', Transport: 'Bus', Stop: gridN, Name: `H${y}`, Color: '#00a85a' } })
+  }
+  for (let x = 0; x < gridN; x++) {
+    const coords = []; for (let y = 0; y < gridN; y++) coords.push([x * 0.002, y * 0.002])
+    routes.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { Object: 'RoutePassenger', Transport: 'Bus', Stop: gridN, Name: `V${x}`, Color: '#006dff' } })
+  }
+  // Add an isolated island route to test worst-case disconnected full-graph exploration
+  network.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[1.0, 1.0], [1.005, 1.0]] }, properties: { Object: 'Pathway', Direction: 'Both' } })
+  pois.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [1.0, 1.0] }, properties: { Object: 'POITransport', Category: 'StopBus', Name: 'IslandA' } })
+  pois.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [1.005, 1.0] }, properties: { Object: 'POITransport', Category: 'StopBus', Name: 'IslandB' } })
+  routes.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[1.0, 1.0], [1.005, 1.0]] }, properties: { Object: 'RoutePassenger', Transport: 'Bus', Stop: 2, Name: 'Island', Color: '#ff4d28' } })
+
+  const init = { datasetId: 'fedcba9876543210', configVersion: 7 }
+  self.onmessage({ data: { ...init, type: 'init', network, subwayEntrances: null } })
+  assert.equal(inbox.pop().type, 'ready')
+  self.onmessage({ data: { ...init, type: 'transit-data', pois, routes } })
+  const ready = inbox.pop()
+  assert.equal(ready.type, 'transit-ready')
+  assert.equal(ready.stops, 3202)
+
+  const t0 = Date.now()
+  self.onmessage({ data: { ...init, type: 'route-transit', requestId: 1, origin: [0, 0], destination: [(gridN - 1) * 0.002, (gridN - 1) * 0.002] } })
+  const connected = inbox.pop().outcome
+  const connectedMs = Date.now() - t0
+  assert.equal(connected.journeys.length, 3)
+  assert.equal(connected.journey.transfers, 1)
+  assert(connectedMs < 2000, `connected transit query took too long: ${connectedMs}ms`)
+
+  const t1 = Date.now()
+  self.onmessage({ data: { ...init, type: 'route-transit', requestId: 2, origin: [0, 0], destination: [1.005, 1.0] } })
+  const disconnected = inbox.pop().outcome
+  const disconnectedMs = Date.now() - t1
+  assert.equal(disconnected.reason, 'disconnected')
+  assert(disconnectedMs < 2000, `disconnected transit query took too long: ${disconnectedMs}ms`)
+})

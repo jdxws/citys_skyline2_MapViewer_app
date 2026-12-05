@@ -1,4 +1,5 @@
-// Custom WebGL 3D renderer for elevated roads, highways, bridges, rail viaducts, and pedestrian overpasses.
+// Custom WebGL 3D renderer for elevated roads, highways, bridges, rail viaducts, pedestrian overpasses,
+// and true-elevation 3D tunnels (depth-occluded naturally beneath 3D terrain with mountain portal hoods).
 // Supports both standard centerline-extruded 3D roads and high-detail polygon 3D roads (Network_Boundary),
 // using Relative-to-Center (RTC) Mercator coordinates, chunked Uint16 buffers, and MapLibre's 3D depth buffer.
 
@@ -366,16 +367,175 @@ function appendPiersForPolyline(bucket, pts, zTops, zBots, groundZs, style, merc
   }
 }
 
+function appendTunnelPortal(bucket, px, py, ux, uy, zBase, style, mercPerM) {
+  const rx = -uy, ry = ux
+  const hwIn = style.width * 0.5
+  const wallT = clamp(style.width * 0.14, 1.1, 2.2)
+  const hwOut = hwIn + wallT
+  const hOpen = clamp(style.width * 0.34, 4.4, 6.2)
+  const lintelT = clamp(style.width * 0.12, 1.0, 1.8)
+  const hTop = hOpen + lintelT
+  const dOut = -1.2
+  const dBack = 10.5
+  const zFloor = zBase - 1.8
+
+  const concreteFront = [0.66, 0.69, 0.67]
+  const concreteSide = [0.55, 0.58, 0.56]
+  const darkOpening = [0.10, 0.12, 0.14]
+  const deckDark = [style.deck[0] * 0.78, style.deck[1] * 0.78, style.deck[2] * 0.78]
+
+  // Helper to transform local portal coordinates (along, across, zMeters) to RTC Mercator.
+  const pt = (along, across, zMeters) => [
+    (px + ux * along + rx * across) * mercPerM,
+    (py + uy * along + ry * across) * mercPerM,
+    zMeters * mercPerM,
+  ]
+
+  // Normals in lighting space (East +X, North +Y = -my, Up +Z).
+  const nOut = [-ux, uy, 0]
+  const nIn = [ux, -uy, 0]
+  const nRight = [-uy, -ux, 0]
+  const nLeft = [uy, ux, 0]
+  const nUp = [0, 0, 1]
+
+  // Left concrete portal pillar (across: -hwOut .. -hwIn)
+  bucket.addQuad(pt(dOut, -hwOut, zBase + hTop), pt(dOut, -hwIn, zBase + hTop), pt(dOut, -hwIn, zFloor), pt(dOut, -hwOut, zFloor), nOut, concreteFront)
+  bucket.addQuad(pt(dOut, -hwOut, zBase + hTop), pt(dBack, -hwOut, zBase + hTop), pt(dBack, -hwOut, zFloor), pt(dOut, -hwOut, zFloor), nLeft, concreteSide)
+  bucket.addQuad(pt(dOut, -hwIn, zBase + hOpen), pt(dBack, -hwIn, zBase + hOpen), pt(dBack, -hwIn, zFloor), pt(dOut, -hwIn, zFloor), nRight, darkOpening)
+
+  // Right concrete portal pillar (across: +hwIn .. +hwOut)
+  bucket.addQuad(pt(dOut, hwIn, zBase + hTop), pt(dOut, hwOut, zBase + hTop), pt(dOut, hwOut, zFloor), pt(dOut, hwIn, zFloor), nOut, concreteFront)
+  bucket.addQuad(pt(dOut, hwOut, zBase + hTop), pt(dOut, hwOut, zFloor), pt(dBack, hwOut, zFloor), pt(dBack, hwOut, zBase + hTop), nRight, concreteSide)
+  bucket.addQuad(pt(dOut, hwIn, zBase + hOpen), pt(dOut, hwIn, zFloor), pt(dBack, hwIn, zFloor), pt(dBack, hwIn, zBase + hOpen), nLeft, darkOpening)
+
+  // Concrete top lintel & barrel roof extending into the hillside
+  bucket.addQuad(pt(dOut, -hwOut, zBase + hTop), pt(dOut, hwOut, zBase + hTop), pt(dOut, hwOut, zBase + hOpen), pt(dOut, -hwOut, zBase + hOpen), nOut, concreteFront)
+  bucket.addQuad(pt(dOut, -hwOut, zBase + hTop), pt(dOut, hwOut, zBase + hTop), pt(dBack, hwOut, zBase + hTop), pt(dBack, -hwOut, zBase + hTop), nUp, concreteFront)
+  bucket.addQuad(pt(dBack, -hwOut, zBase + hTop), pt(dBack, hwOut, zBase + hTop), pt(dBack, hwOut, zFloor), pt(dBack, -hwOut, zFloor), nIn, concreteSide)
+
+  // Recessed dark tunnel mouth backdrop & short roadway apron entering the portal
+  bucket.addQuad(pt(0.9, -hwIn, zBase + hOpen), pt(0.9, hwIn, zBase + hOpen), pt(0.9, hwIn, zFloor), pt(0.9, -hwIn, zFloor), nOut, darkOpening)
+  bucket.addQuad(pt(dOut, -hwIn, zBase + 0.15), pt(dOut, hwIn, zBase + 0.15), pt(1.1, hwIn, zBase + 0.15), pt(1.1, -hwIn, zBase + 0.15), nUp, deckDark)
+}
+
+function buildSurfaceEndpointIndex(features, originX, originY, mPerMerc) {
+  const cellSize = 4
+  const grid = new Map()
+  if (!Array.isArray(features)) return { grid, cellSize }
+  for (const feature of features) {
+    const props = feature?.properties
+    if (props?.Form === 'Tunnel') continue
+    const obj = String(props?.Object ?? '')
+    if (!obj.includes('Road') && obj !== 'Track' && obj !== 'Pathway') continue
+    const group = roadCategoryStyle(props).group
+    const g = feature.geometry
+    const lines = g?.type === 'LineString' ? [g.coordinates]
+      : g?.type === 'MultiLineString' ? g.coordinates : null
+    if (!lines) continue
+    for (const coords of lines) {
+      if (!Array.isArray(coords) || coords.length < 2) continue
+      for (const c of [coords[0], coords[coords.length - 1]]) {
+        if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue
+        const mx = (mercatorX(c[0]) - originX) * mPerMerc
+        const my = (mercatorY(c[1]) - originY) * mPerMerc
+        const gx = Math.floor(mx / cellSize), gy = Math.floor(my / cellSize)
+        const k = `${group}:${gx},${gy}`
+        let list = grid.get(k)
+        if (!list) { list = []; grid.set(k, list) }
+        list.push([mx, my])
+      }
+    }
+  }
+  return { grid, cellSize }
+}
+
+function hasNearbySurfaceEndpoint(index, group, mx, my, maxDist = 3.0) {
+  const { grid, cellSize } = index
+  const gx = Math.floor(mx / cellSize), gy = Math.floor(my / cellSize)
+  const r2 = maxDist * maxDist
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const list = grid.get(`${group}:${gx + dx},${gy + dy}`)
+      if (!list) continue
+      for (const p of list) {
+        const ddx = p[0] - mx, ddy = p[1] - my
+        if (ddx * ddx + ddy * ddy <= r2) return true
+      }
+    }
+  }
+  return false
+}
+
+function appendMountainTunnelPortals(buckets, networkFeatures, sampleGroundZ, originX, originY, mPerMerc, mercPerM, { highDetail = false } = {}) {
+  if (!Array.isArray(networkFeatures) || typeof sampleGroundZ !== 'function') return 0
+  const surfaceIndex = buildSurfaceEndpointIndex(networkFeatures, originX, originY, mPerMerc)
+  const placed = []
+  let portalCount = 0
+
+  for (const feature of networkFeatures) {
+    const props = feature?.properties
+    if (props?.Form !== 'Tunnel') continue
+    const obj = String(props?.Object ?? '')
+    if (!obj.includes('Road') && obj !== 'Track' && obj !== 'Pathway') continue
+    const g = feature.geometry
+    const lines = g?.type === 'LineString' ? [g.coordinates]
+      : g?.type === 'MultiLineString' ? g.coordinates : null
+    if (!lines) continue
+    const style = roadCategoryStyle(props, { highDetail })
+    const bucket = buckets[style.group]
+
+    for (const coords of lines) {
+      if (!Array.isArray(coords) || coords.length < 2 || coords[0].length < 3) continue
+      let maxCover = -Infinity, maxGz = -Infinity
+      for (const c of coords) {
+        if (!Number.isFinite(c[0]) || !Number.isFinite(c[1]) || !Number.isFinite(c[2])) continue
+        const gz = sampleGroundZ(c[0], c[1])
+        if (!Number.isFinite(gz)) continue
+        if (gz > maxGz) maxGz = gz
+        const cover = gz - c[2]
+        if (cover > maxCover) maxCover = cover
+      }
+      if (maxCover < 15) continue
+
+      const candidates = [
+        [coords[0], coords[1]],
+        [coords[coords.length - 1], coords[coords.length - 2]],
+      ]
+      for (const [endC, inwardC] of candidates) {
+        if (!Number.isFinite(endC[0]) || !Number.isFinite(endC[1]) || !Number.isFinite(endC[2])) continue
+        const portalGz = sampleGroundZ(endC[0], endC[1])
+        if (!Number.isFinite(portalGz) || maxGz - portalGz < 8) continue
+        const px = (mercatorX(endC[0]) - originX) * mPerMerc
+        const py = (mercatorY(endC[1]) - originY) * mPerMerc
+        if (!hasNearbySurfaceEndpoint(surfaceIndex, style.group, px, py, 3.0)) continue
+        if (placed.some(p => Math.hypot(p[0] - px, p[1] - py) < 3.5)) continue
+
+        const inX = (mercatorX(inwardC[0]) - originX) * mPerMerc
+        const inY = (mercatorY(inwardC[1]) - originY) * mPerMerc
+        const dx = inX - px, dy = inY - py
+        const len = Math.hypot(dx, dy)
+        if (len < 1e-3) continue
+        const zBase = Math.max(endC[2], portalGz - 0.4)
+        appendTunnelPortal(bucket, px, py, dx / len, dy / len, zBase, style, mercPerM)
+        placed.push([px, py])
+        portalCount++
+      }
+    }
+  }
+  return portalCount
+}
+
 export function buildElevatedRoadGeometry(network, sampleGroundZ) {
   const features = network?.features
   if (!Array.isArray(features) || !features.length) return null
 
-  const elevated = []
+  const items = []
   let sumLng = 0, sumLat = 0, ptCount = 0
 
   for (const feature of features) {
     const props = feature?.properties
-    if (props?.Form !== 'Elevated') continue
+    const form = props?.Form
+    if (form !== 'Elevated' && form !== 'Tunnel') continue
     const obj = String(props?.Object ?? '')
     if (!obj.includes('Road') && obj !== 'Track' && obj !== 'Pathway') continue
     const g = feature.geometry
@@ -384,7 +544,7 @@ export function buildElevatedRoadGeometry(network, sampleGroundZ) {
     if (!lines) continue
     for (const coords of lines) {
       if (!Array.isArray(coords) || coords.length < 2 || coords[0].length < 3) continue
-      elevated.push({ props, coords })
+      items.push({ props, form, coords })
       const mid = coords[coords.length >> 1]
       if (Number.isFinite(mid[0]) && Number.isFinite(mid[1])) {
         sumLng += mid[0]
@@ -409,8 +569,10 @@ export function buildElevatedRoadGeometry(network, sampleGroundZ) {
   }
 
   let builtSegments = 0
+  let builtTunnels = 0
 
-  for (const { props, coords } of elevated) {
+  for (const { props, form, coords } of items) {
+    const isTunnel = form === 'Tunnel'
     const style = roadCategoryStyle(props)
     const bucket = buckets[style.group]
 
@@ -444,13 +606,21 @@ export function buildElevatedRoadGeometry(network, sampleGroundZ) {
       const rawZ = pts[i][2]
       const clearance = Number.isFinite(gz) ? rawZ - gz : 8
       if (clearance > maxClearance) maxClearance = clearance
-      const zTop = Number.isFinite(gz) ? Math.max(rawZ, gz + 0.35) : rawZ
-      zTops[i] = zTop
-      zBots[i] = Number.isFinite(gz) ? Math.max(gz - 0.6, zTop - style.depth) : zTop - style.depth
+      if (isTunnel) {
+        // Place tunnel deck strictly at its true world elevation so the 3D terrain depth buffer
+        // naturally occludes underground/mountain portions while portals emerge at true height.
+        zTops[i] = rawZ
+        zBots[i] = rawZ - 1.2
+      } else {
+        const zTop = Number.isFinite(gz) ? Math.max(rawZ, gz + 0.35) : rawZ
+        zTops[i] = zTop
+        zBots[i] = Number.isFinite(gz) ? Math.max(gz - 0.6, zTop - style.depth) : zTop - style.depth
+      }
     }
 
-    if (maxClearance < 0.55) continue
-    builtSegments++
+    if (!isTunnel && maxClearance < 0.55) continue
+    if (isTunnel) builtTunnels++
+    else builtSegments++
 
     const hw = style.width * 0.5
     const hwInner = Math.max(hw - style.curbW, hw * 0.78)
@@ -489,7 +659,11 @@ export function buildElevatedRoadGeometry(network, sampleGroundZ) {
     const toMerc = (mx, my, zMeters) => [mx * mercPerM, my * mercPerM, zMeters * mercPerM]
     const nUp = [0, 0, 1]
     const nDown = [0, 0, -1]
-    const underColor = [style.side[0] * 0.58, style.side[1] * 0.58, style.side[2] * 0.58]
+    const deckColor = isTunnel ? [style.deck[0] * 0.84, style.deck[1] * 0.84, style.deck[2] * 0.84] : style.deck
+    const curbColor = isTunnel ? [style.curb[0] * 0.82, style.curb[1] * 0.82, style.curb[2] * 0.82] : style.curb
+    const sideColor = isTunnel ? [style.side[0] * 0.82, style.side[1] * 0.82, style.side[2] * 0.82] : style.side
+    const underColor = [sideColor[0] * 0.58, sideColor[1] * 0.58, sideColor[2] * 0.58]
+    const curbH = isTunnel ? style.curbH * 0.6 : style.curbH
 
     for (let i = 0; i < n - 1; i++) {
       const pA = pts[i], pB = pts[i + 1]
@@ -507,40 +681,44 @@ export function buildElevatedRoadGeometry(network, sampleGroundZ) {
 
       const zTA = zTops[i], zTB = zTops[i + 1]
       const zBA = zBots[i], zBB = zBots[i + 1]
-      const zCA = zTA + style.curbH, zCB = zTB + style.curbH
+      const zCA = zTA + curbH, zCB = zTB + curbH
 
       const dLA = toMerc(pA[0] - rxA * hwInner, pA[1] - ryA * hwInner, zTA)
       const dRA = toMerc(pA[0] + rxA * hwInner, pA[1] + ryA * hwInner, zTA)
       const dRB = toMerc(pB[0] + rxB * hwInner, pB[1] + ryB * hwInner, zTB)
       const dLB = toMerc(pB[0] - rxB * hwInner, pB[1] - ryB * hwInner, zTB)
-      bucket.addQuad(dLA, dRA, dRB, dLB, nUp, style.deck)
+      bucket.addQuad(dLA, dRA, dRB, dLB, nUp, deckColor)
 
       const oLA = toMerc(pA[0] - rxA * hw, pA[1] - ryA * hw, zCA)
       const iLA = toMerc(pA[0] - rxA * hwInner, pA[1] - ryA * hwInner, zCA)
       const iLB = toMerc(pB[0] - rxB * hwInner, pB[1] - ryB * hwInner, zCB)
       const oLB = toMerc(pB[0] - rxB * hw, pB[1] - ryB * hw, zCB)
-      bucket.addQuad(oLA, iLA, iLB, oLB, nUp, style.curb)
-      bucket.addQuad(iLA, dLA, dLB, iLB, nRight, style.curb)
+      bucket.addQuad(oLA, iLA, iLB, oLB, nUp, curbColor)
+      bucket.addQuad(iLA, dLA, dLB, iLB, nRight, curbColor)
 
       const iRA = toMerc(pA[0] + rxA * hwInner, pA[1] + ryA * hwInner, zCA)
       const oRA = toMerc(pA[0] + rxA * hw, pA[1] + ryA * hw, zCA)
       const oRB = toMerc(pB[0] + rxB * hw, pB[1] + ryB * hw, zCB)
       const iRB = toMerc(pB[0] + rxB * hwInner, pB[1] + ryB * hwInner, zCB)
-      bucket.addQuad(iRA, oRA, oRB, iRB, nUp, style.curb)
-      bucket.addQuad(dRA, iRA, iRB, dRB, nLeft, style.curb)
+      bucket.addQuad(iRA, oRA, oRB, iRB, nUp, curbColor)
+      bucket.addQuad(dRA, iRA, iRB, dRB, nLeft, curbColor)
 
       const bLA = toMerc(pA[0] - rxA * hw, pA[1] - ryA * hw, zBA)
       const bLB = toMerc(pB[0] - rxB * hw, pB[1] - ryB * hw, zBB)
       const bRA = toMerc(pA[0] + rxA * hw, pA[1] + ryA * hw, zBA)
       const bRB = toMerc(pB[0] + rxB * hw, pB[1] + ryB * hw, zBB)
 
-      bucket.addQuad(oLA, oLB, bLB, bLA, nLeft, style.side)
-      bucket.addQuad(oRA, bRA, bRB, oRB, nRight, style.side)
+      bucket.addQuad(oLA, oLB, bLB, bLA, nLeft, sideColor)
+      bucket.addQuad(oRA, bRA, bRB, oRB, nRight, sideColor)
       bucket.addQuad(bLA, bLB, bRB, bRA, nDown, underColor)
     }
 
-    appendPiersForPolyline(bucket, pts, zTops, zBots, groundZs, style, mercPerM)
+    if (!isTunnel) {
+      appendPiersForPolyline(bucket, pts, zTops, zBots, groundZs, style, mercPerM)
+    }
   }
+
+  const builtPortals = appendMountainTunnelPortals(buckets, features, sampleGroundZ, originX, originY, mPerMerc, mercPerM)
 
   const groups = {
     roads: buckets.roads.finalize(),
@@ -551,21 +729,22 @@ export function buildElevatedRoadGeometry(network, sampleGroundZ) {
     .reduce((sum, ch) => sum + ch.triangleCount, 0)
   if (totalTriangles === 0) return null
 
-  return { mode: 'centerline', originX, originY, originLat, builtSegments, totalTriangles, groups }
+  return { mode: 'centerline', originX, originY, originLat, builtSegments, builtTunnels, builtPortals, totalTriangles, groups }
 }
 
-// High-detail 3D elevated road decks built directly from Network_Boundary 3D polygons (with exact flared ramps,
-// gore areas, and interchange geometry) plus concrete bridge piers anchored from Network_Centerline.
+// High-detail 3D elevated road decks and true-elevation tunnels built directly from Network_Boundary 3D polygons
+// (with exact flared ramps, gore areas, and interchange geometry) plus concrete bridge piers and mountain tunnel portals.
 export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineNetwork, sampleGroundZ) {
   const features = networkBoundary?.features
   if (!Array.isArray(features) || !features.length) return null
 
-  const elevatedPolys = []
+  const polys3D = []
   let sumLng = 0, sumLat = 0, ptCount = 0
 
   for (const feature of features) {
     const props = feature?.properties
-    if (props?.Form !== 'Elevated') continue
+    const form = props?.Form
+    if (form !== 'Elevated' && form !== 'Tunnel') continue
     const obj = String(props?.Object ?? '')
     if (!obj.includes('Road') && obj !== 'Track' && obj !== 'Pathway') continue
     const g = feature.geometry
@@ -575,7 +754,7 @@ export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineN
     for (const rings of polys) {
       const outer = rings?.[0]
       if (!Array.isArray(outer) || outer.length < 4 || outer[0].length < 3) continue
-      elevatedPolys.push({ props, ring: outer })
+      polys3D.push({ props, form, ring: outer })
       const p0 = outer[0]
       if (Number.isFinite(p0[0]) && Number.isFinite(p0[1])) {
         sumLng += p0[0]
@@ -601,8 +780,10 @@ export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineN
   const nUp = [0, 0, 1]
   const nDown = [0, 0, -1]
   let builtSegments = 0
+  let builtTunnels = 0
 
-  for (const { props, ring } of elevatedPolys) {
+  for (const { props, form, ring } of polys3D) {
+    const isTunnel = form === 'Tunnel'
     const style = roadCategoryStyle(props, { highDetail: true })
     const bucket = buckets[style.group]
 
@@ -644,22 +825,32 @@ export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineN
       const gz = typeof sampleGroundZ === 'function' ? sampleGroundZ(lng, lat) : NaN
       const clearance = Number.isFinite(gz) ? rawZ - gz : 8
       if (clearance > maxClearance) maxClearance = clearance
-      const zTop = Number.isFinite(gz) ? Math.max(rawZ, gz + 0.35) : rawZ
-      const zRim = zTop + 0.35
-      const zBot = Number.isFinite(gz) ? Math.max(gz - 0.6, zTop - style.depth) : zTop - style.depth
+      let zTop, zRim, zBot
+      if (isTunnel) {
+        zTop = rawZ
+        zRim = rawZ + 0.25
+        zBot = rawZ - 1.2
+      } else {
+        zTop = Number.isFinite(gz) ? Math.max(rawZ, gz + 0.35) : rawZ
+        zRim = zTop + 0.35
+        zBot = Number.isFinite(gz) ? Math.max(gz - 0.6, zTop - style.depth) : zTop - style.depth
+      }
       topPts[i] = [mx * mercPerM, my * mercPerM, zTop * mercPerM]
       rimPts[i] = [mx * mercPerM, my * mercPerM, zRim * mercPerM]
       botPts[i] = [mx * mercPerM, my * mercPerM, zBot * mercPerM]
     }
-    if (maxClearance < 0.55) continue
-    builtSegments++
+    if (!isTunnel && maxClearance < 0.55) continue
+    if (isTunnel) builtTunnels++
+    else builtSegments++
 
     const tris = triangulateRing(open)
-    const underColor = [style.side[0] * 0.58, style.side[1] * 0.58, style.side[2] * 0.58]
+    const deckColor = isTunnel ? [style.deck[0] * 0.84, style.deck[1] * 0.84, style.deck[2] * 0.84] : style.deck
+    const sideColor = isTunnel ? [style.side[0] * 0.82, style.side[1] * 0.82, style.side[2] * 0.82] : style.side
+    const underColor = [sideColor[0] * 0.58, sideColor[1] * 0.58, sideColor[2] * 0.58]
 
     for (let i = 0; i < tris.length; i += 3) {
       const a = tris[i], b = tris[i + 1], c = tris[i + 2]
-      bucket.addTriangle(topPts[a], topPts[b], topPts[c], nUp, style.deck)
+      bucket.addTriangle(topPts[a], topPts[b], topPts[c], nUp, deckColor)
       bucket.addTriangle(botPts[a], botPts[c], botPts[b], nDown, underColor)
     }
 
@@ -672,11 +863,12 @@ export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineN
       if (len < 1e-3) continue
       // Outward normal in (East, North, Up) for area2 > 0 ring in (East, South)
       const nOut = [dy / len, dx / len, 0]
-      bucket.addQuad(rimPts[i], rimPts[j], botPts[j], botPts[i], nOut, style.side)
+      bucket.addQuad(rimPts[i], rimPts[j], botPts[j], botPts[i], nOut, sideColor)
     }
   }
 
-  // Plant structural concrete bridge piers beneath the high-detail decks using centerline spans.
+  // Plant structural concrete bridge piers beneath the high-detail decks and mountain tunnel portals.
+  let builtPortals = 0
   if (Array.isArray(centerlineNetwork?.features)) {
     for (const feature of centerlineNetwork.features) {
       const props = feature?.properties
@@ -716,6 +908,7 @@ export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineN
         appendPiersForPolyline(bucket, pts, zTops, zBots, groundZs, style, mercPerM)
       }
     }
+    builtPortals = appendMountainTunnelPortals(buckets, centerlineNetwork.features, sampleGroundZ, originX, originY, mPerMerc, mercPerM, { highDetail: true })
   }
 
   const groups = {
@@ -727,7 +920,7 @@ export function buildHighDetailElevatedRoadGeometry(networkBoundary, centerlineN
     .reduce((sum, ch) => sum + ch.triangleCount, 0)
   if (totalTriangles === 0) return null
 
-  return { mode: 'high-detail', originX, originY, originLat, builtSegments, totalTriangles, groups }
+  return { mode: 'high-detail', originX, originY, originLat, builtSegments, builtTunnels, builtPortals, totalTriangles, groups }
 }
 
 const VERTEX_SHADER = `
@@ -795,8 +988,10 @@ export function create3DRoadLayer(geometry, { id = 'skylens-3d-roads', visibilit
       // High-detail mode hides road-line and shows network-boundary-fill; keep 3D roads visible in both!
       return isVisibleLayer('road-line') || isVisibleLayer('network-boundary-fill')
     }
-    const probeId = groupName === 'tracks' ? 'track-line' : 'path-line'
-    return isVisibleLayer(probeId)
+    if (groupName === 'tracks') {
+      return isVisibleLayer('track-line') || isVisibleLayer('train-line')
+    }
+    return isVisibleLayer('path-line')
   }
 
   return {

@@ -3,6 +3,8 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Unity.Entities;
+using Unity.Jobs.LowLevel.Unsafe;
 
 namespace SkylensAtlas.Export
 {
@@ -21,7 +23,9 @@ namespace SkylensAtlas.Export
             "Depth.tif"
         };
 
-        public object Export(string outputDirectory)
+        private static readonly System.Version LastPre17CartoVersion = new System.Version(1, 0, 18, 0);
+
+        public object Export(string outputDirectory, World world = null)
         {
             var carto = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => a.GetName().Name == "Carto");
@@ -49,8 +53,8 @@ namespace SkylensAtlas.Export
             Directory.CreateDirectory(outputDirectory);
             EnableAll(carto, options);
             Set(options, "CustomDirectory", outputDirectory);
-            Set(options, "CompletionDialog", false);
-            Set(options, "CompletionSound", false);
+            TrySet(options, "CompletionDialog", false);
+            TrySet(options, "CompletionSound", false);
 
             var io = carto.GetType("Carto.IO.IO")
                 ?? throw new TypeLoadException("Carto.IO.IO is unavailable.");
@@ -58,7 +62,7 @@ namespace SkylensAtlas.Export
                 null, new[] { options.GetType() }, null);
             if (method == null)
                 throw new MissingMethodException("Carto.IO.IO.Export(Carto.IO.Options) is unavailable.");
-            var result = method.Invoke(null, new[] { options });
+            var result = InvokeCartoExport(carto, world, () => method.Invoke(null, new[] { options }));
             if (result == null || !(bool)Get(result, "Success"))
                 throw new InvalidOperationException("Carto export failed: " +
                     (result == null ? "no result" : Get(result, "ErrorMessage")));
@@ -82,9 +86,12 @@ namespace SkylensAtlas.Export
                 throw new InvalidOperationException("Carto reported missing files or files outside the export directory.");
             var onDisk = Directory.GetFiles(outputDirectory, "*", SearchOption.AllDirectories)
                 .Select(Path.GetFullPath).ToArray();
-            if (onDisk.Any(path => !written.Any(item =>
-                string.Equals(item, path, StringComparison.OrdinalIgnoreCase))))
-                throw new InvalidOperationException("Carto wrote files absent from its export result.");
+            var unexpected = onDisk.Where(path => !written.Any(item =>
+                string.Equals(item, path, StringComparison.OrdinalIgnoreCase)))
+                .Select(Path.GetFileName).ToArray();
+            if (unexpected.Length > 0)
+                Mod.Log.Warn("Carto wrote additional files absent from FilesWritten: " +
+                    string.Join(", ", unexpected));
             return options;
         }
 
@@ -93,7 +100,15 @@ namespace SkylensAtlas.Export
             // The enum and availability table come from the installed Carto version.
             foreach (var name in new[] { "Systems", "Features" })
                 Set(options, name, AllFlags(Get(options, name).GetType()));
-            Set(options, "RasterKinds", Enum.Parse(Get(options, "RasterKinds").GetType(), "Depth, Elevation"));
+            var rasterKindsType = Get(options, "RasterKinds").GetType();
+            object rasterKinds;
+            try { rasterKinds = Enum.Parse(rasterKindsType, "Depth, Elevation"); }
+            catch (ArgumentException)
+            {
+                Mod.Log.Warn("Carto RasterKinds does not define 'Depth, Elevation'; falling back to 'Depth'.");
+                rasterKinds = Enum.Parse(rasterKindsType, "Depth");
+            }
+            Set(options, "RasterKinds", rasterKinds);
             var format = carto.GetType("Carto.IO.FileFormat")
                 ?? throw new TypeLoadException("Carto.IO.FileFormat is unavailable.");
             Set(options, "VectorFormat", Enum.Parse(format, "GeoJSON"));
@@ -102,16 +117,16 @@ namespace SkylensAtlas.Export
             Set(options, "FileName", "{Feature}");
             Set(options, "FileNameFormat", Enum.Parse(Get(options, "FileNameFormat").GetType(), "Feature"));
             Set(options, "Elevation", true);
-            Set(options, "InactiveRoute", true);
-            Set(options, "StatisticsMapTile", true);
-            Set(options, "Unzoned", true);
-            Set(options, "SeparateServiceUpgrade", true);
-            Set(options, "SeparateResident", true);
-            Set(options, "Homeless", true);
-            Set(options, "PetPassenger", true);
-            Set(options, "AssetPack", true);
-            Set(options, "XtmAcronym", true);
-            Set(options, "ZccColor", true);
+            TrySet(options, "InactiveRoute", true);
+            TrySet(options, "StatisticsMapTile", true);
+            TrySet(options, "Unzoned", true);
+            TrySet(options, "SeparateServiceUpgrade", true);
+            TrySet(options, "SeparateResident", true);
+            TrySet(options, "Homeless", true);
+            TrySet(options, "PetPassenger", true);
+            TrySet(options, "AssetPack", true);
+            TrySet(options, "XtmAcronym", true);
+            TrySet(options, "ZccColor", true);
 
             var kinds = Get(options, "VectorKinds") as IDictionary
                 ?? throw new InvalidOperationException("Carto vector kinds are unavailable.");
@@ -155,6 +170,87 @@ namespace SkylensAtlas.Export
             var property = target.GetType().GetProperty(name)
                 ?? throw new MissingMemberException(target.GetType().FullName, name);
             property.SetValue(target, value);
+        }
+
+        private static void TrySet(object target, string name, object value)
+        {
+            var property = target.GetType().GetProperty(name);
+            if (property == null || !property.CanWrite)
+            {
+                Mod.Log.Warn("Skipping unavailable optional Carto option: " + name);
+                return;
+            }
+            property.SetValue(target, value);
+        }
+
+        private static bool NeedsOutdatedCartoBurstBypass(Assembly carto)
+        {
+            var version = carto.GetName().Version;
+            if (version == null || version > LastPre17CartoVersion)
+                return false;
+
+            // Carto <= 1.0.18 shipped Burst binaries compiled against CS2 <= 1.6.
+            // CS2 1.7.0f1 changed ECS component struct layouts (e.g., EconomyParameterData
+            // grew by 12 bytes, shifting fields in SharedDataCollectionSystem.CollectBuildingStatsJob,
+            // and CarLaneData added m_RestrictedCarTypes), causing Carto's precompiled Burst DLL
+            // to crash natively. Running Carto's managed C# job fallback avoids the ABI mismatch.
+            var economyChanged = typeof(Game.Prefabs.EconomyParameterData)
+                .GetField("m_InPersonShoppingScale", BindingFlags.Public | BindingFlags.Instance) != null;
+            var carLaneChanged = typeof(Game.Prefabs.CarLaneData)
+                .GetField("m_RestrictedCarTypes", BindingFlags.Public | BindingFlags.Instance) != null;
+            return economyChanged || carLaneChanged;
+        }
+
+        private static object InvokeCartoExport(Assembly carto, World world, Func<object> exportAction)
+        {
+            if (!NeedsOutdatedCartoBurstBypass(carto))
+                return exportAction();
+
+            Mod.Log.Warn("Detected Carto v" + carto.GetName().Version +
+                " on CS2 1.7+ (outdated Burst struct layout). Temporarily using managed C# job fallback during Carto export.");
+            try { world?.EntityManager.CompleteAllTrackedJobs(); }
+            catch (Exception ex) { Mod.Log.Warn("Could not complete tracked ECS jobs before Carto export: " + ex.Message); }
+
+            var previousJobCompilerEnabled = JobsUtility.JobCompilerEnabled;
+            object burstOptions = null;
+            PropertyInfo enableBurstProperty = null;
+            var previousBurstEnabled = previousJobCompilerEnabled;
+            try
+            {
+                var burstAssembly = AppDomain.CurrentDomain.GetAssemblies()
+                    .FirstOrDefault(a => a.GetName().Name == "Unity.Burst");
+                var burstCompilerType = burstAssembly?.GetType("Unity.Burst.BurstCompiler");
+                burstOptions = burstCompilerType?.GetField("Options", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+                enableBurstProperty = burstOptions?.GetType().GetProperty("EnableBurstCompilation", BindingFlags.Public | BindingFlags.Instance);
+                if (enableBurstProperty != null && enableBurstProperty.CanRead && enableBurstProperty.CanWrite)
+                {
+                    previousBurstEnabled = (bool)enableBurstProperty.GetValue(burstOptions);
+                    enableBurstProperty.SetValue(burstOptions, false);
+                }
+            }
+            catch (Exception ex)
+            {
+                Mod.Log.Warn("Could not toggle Unity.Burst.BurstCompiler.Options.EnableBurstCompilation: " + ex.Message);
+            }
+
+            JobsUtility.JobCompilerEnabled = false;
+            try
+            {
+                return exportAction();
+            }
+            finally
+            {
+                try
+                {
+                    if (enableBurstProperty != null && burstOptions != null)
+                        enableBurstProperty.SetValue(burstOptions, previousBurstEnabled);
+                }
+                catch (Exception ex)
+                {
+                    Mod.Log.Warn("Could not restore Unity.Burst.BurstCompiler.Options.EnableBurstCompilation: " + ex.Message);
+                }
+                JobsUtility.JobCompilerEnabled = previousJobCompilerEnabled;
+            }
         }
 
         private static object Get(object target, string name)

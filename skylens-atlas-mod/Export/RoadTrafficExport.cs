@@ -1,17 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using Game.Common;
 using Game.Net;
 using Game.Simulation;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using CarLaneData = Game.Prefabs.CarLaneData;
+using CarTypes = Game.Vehicles.CarTypes;
 using PrefabRef = Game.Prefabs.PrefabRef;
 
 namespace SkylensAtlas.Export
@@ -42,32 +41,10 @@ namespace SkylensAtlas.Export
             _projection = new CartoProjection(cartoOptions);
         }
 
-        internal JObject Collect(string staging)
+        internal JObject Collect(
+            Dictionary<((double, double), (double, double)), (int index, string direction)> centerlines,
+            int featureCount)
         {
-            using var file = File.OpenText(Path.Combine(staging, "GeoJSON", "Network_Centerline.json"));
-            using var reader = new JsonTextReader(file) { DateParseHandling = DateParseHandling.None };
-            var features = JObject.Load(reader)["features"] as JArray
-                ?? throw new InvalidDataException("Carto centerlines contain no feature array.");
-
-            var centerlines = new Dictionary<((double, double), (double, double)), (int index, string direction)>();
-            for (int i = 0; i < features.Count; i++)
-            {
-                var feature = features[i];
-                var props = feature["properties"];
-                if (!string.Equals((string)props?["Object"], "Road", StringComparison.Ordinal) &&
-                    !((string)props?["Object"] ?? "").Split(',').Any(value => value.Trim() == "Road")) continue;
-                if ((string)feature["geometry"]?["type"] != "LineString" ||
-                    !(feature["geometry"]["coordinates"] is JArray line) || line.Count < 2) continue;
-                if (!TryPoint(line.First, out var start) || !TryPoint(line.Last, out var end) || start == end) continue;
-                var key = (start, end);
-                var reverse = (end, start);
-                if (centerlines.ContainsKey(key) || centerlines.ContainsKey(reverse))
-                {
-                    centerlines[key] = (-1, null);
-                    centerlines[reverse] = (-1, null);
-                }
-                else centerlines.Add(key, (i, (string)props["Direction"]));
-            }
 
             float normalizedTime = ReadNormalizedTime();
             float4 timeFactors = ComputeTimeFactors(normalizedTime);
@@ -125,7 +102,7 @@ namespace SkylensAtlas.Export
             {
                 ["schemaVersion"] = 1,
                 ["source"] = "cs2:lane-flow",
-                ["networkFeatures"] = features.Count,
+                ["networkFeatures"] = featureCount,
                 ["normalizedTime"] = Math.Round(normalizedTime, 4),
                 ["roads"] = roadsObj
             };
@@ -253,8 +230,10 @@ namespace SkylensAtlas.Export
             car = _entities.GetComponentData<CarLane>(lane);
             if ((car.m_Flags & (CarLaneFlags.PublicOnly | CarLaneFlags.Runway)) != 0) return false;
             var prefab = _entities.GetComponentData<PrefabRef>(lane).m_Prefab;
-            return _entities.HasComponent<CarLaneData>(prefab) &&
-                (_entities.GetComponentData<CarLaneData>(prefab).m_RoadTypes & RoadTypes.Car) != 0;
+            if (prefab == Entity.Null || !_entities.Exists(prefab) || !_entities.HasComponent<CarLaneData>(prefab)) return false;
+            var laneData = _entities.GetComponentData<CarLaneData>(prefab);
+            return (laneData.m_RoadTypes & RoadTypes.Car) != 0 &&
+                (laneData.m_RestrictedCarTypes & CarTypes.PersonalCar) == 0;
         }
 
         private bool IsCurrent(Entity entity) => _entities.Exists(entity) &&
@@ -269,16 +248,6 @@ namespace SkylensAtlas.Export
             if (!IsPoint(lon, lat)) return false;
             point = (Math.Round(lon, 9), Math.Round(lat, 9));
             _points.Add(node, point);
-            return true;
-        }
-
-        private static bool TryPoint(JToken value, out (double, double) point)
-        {
-            point = default;
-            if (!(value is JArray coordinates) || coordinates.Count < 2) return false;
-            double lon = (double)coordinates[0], lat = (double)coordinates[1];
-            if (!IsPoint(lon, lat)) return false;
-            point = (Math.Round(lon, 9), Math.Round(lat, 9));
             return true;
         }
 

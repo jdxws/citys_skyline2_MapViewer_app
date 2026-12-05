@@ -263,9 +263,93 @@ test('tap deltas for Q/E/R/F and concave polygon triangulation + high-detail 3D 
     sources: { 'network-boundary': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
     layers: [
       { id: 'background', type: 'background', paint: {} },
-      { id: 'network-boundary-fill', type: 'fill', source: 'network-boundary', filter: ['!=', ['get', 'Form'], 'Elevated'] },
+      { id: 'network-boundary-fill', type: 'fill', source: 'network-boundary', filter: ['all', ['!=', ['get', 'Form'], 'Elevated'], ['!=', ['get', 'Form'], 'Tunnel']] },
     ],
   }
   const flatHd = exportStyle(hdStyle, { groups: GROUPS, routeKeys: [], perspective: false }, 'http://127.0.0.1/')
   assert.equal(flatHd.layers.find(l => l.id === 'network-boundary-fill').filter, undefined)
+})
+
+test('3D tunnels use true world elevation without terrain clamping and only place portals at mountain entrances', () => {
+  const mountainNetwork = {
+    type: 'FeatureCollection',
+    features: [
+      // Surface highway approaching mountain foot
+      {
+        type: 'Feature',
+        properties: { Object: 'Road', Form: 'Normal', Category: 'Highway', Width: 16 },
+        geometry: { type: 'LineString', coordinates: [[0.000, 0.000, 420], [0.001, 0.000, 420]] },
+      },
+      // Mountain tunnel at constant 420m under a 700m mountain
+      {
+        type: 'Feature',
+        properties: { Object: 'Road', Form: 'Tunnel', Category: 'Highway', Width: 16 },
+        geometry: { type: 'LineString', coordinates: [[0.001, 0.000, 420], [0.003, 0.000, 420], [0.005, 0.000, 420]] },
+      },
+      // Surface highway exiting mountain far side
+      {
+        type: 'Feature',
+        properties: { Object: 'Road', Form: 'Normal', Category: 'Highway', Width: 16 },
+        geometry: { type: 'LineString', coordinates: [[0.005, 0.000, 420], [0.006, 0.000, 420]] },
+      },
+      // Flat-city underground tunnel (no mountain above it) -> must NOT create portals
+      {
+        type: 'Feature',
+        properties: { Object: 'Road', Form: 'Normal', Category: 'Medium', Width: 12 },
+        geometry: { type: 'LineString', coordinates: [[0.000, 0.010, 400], [0.001, 0.010, 400]] },
+      },
+      {
+        type: 'Feature',
+        properties: { Object: 'Road', Form: 'Tunnel', Category: 'Medium', Width: 12 },
+        geometry: { type: 'LineString', coordinates: [[0.001, 0.010, 385], [0.003, 0.010, 385]] },
+      },
+    ],
+  }
+
+  // Mountain rises to 700m at lng=0.003, lat=0; flat 400m everywhere at lat=0.010
+  const sampleMountainZ = (lng, lat) => {
+    if (lat > 0.005) return 400
+    const distFromPeak = Math.abs(lng - 0.003) / 0.002
+    return distFromPeak >= 1 ? 420 : 420 + 280 * (1 - distFromPeak)
+  }
+
+  const geo = buildElevatedRoadGeometry(mountainNetwork, sampleMountainZ)
+  assert.ok(geo)
+  assert.equal(geo.builtSegments, 0)
+  assert.equal(geo.builtTunnels, 2)
+  assert.equal(geo.builtPortals, 2, 'Only the two mountain tunnel mouths should get 3D portals, not the flat underground tunnel')
+
+  // Verify buried tunnel vertices stay at true ~420m / 385m elevation rather than clamped to 700m peak
+  const mercPerM = 1 / (40075016.68557849 * Math.cos(geo.originLat * Math.PI / 180))
+  let minZ = Infinity, maxZ = -Infinity
+  for (const ch of geo.groups.roads) {
+    for (let i = 2; i < ch.vertices.length; i += 9) {
+      const zm = ch.vertices[i] / mercPerM
+      if (zm < minZ) minZ = zm
+      if (zm > maxZ) maxZ = zm
+    }
+  }
+  assert.ok(minZ < 390, `Expected underground tunnel vertices near 385m, got minZ=${minZ}`)
+  assert.ok(maxZ < 440, `Tunnel geometry must stay near true 420m height (never lifted to 700m peak), got maxZ=${maxZ}`)
+
+  // Verify exportStyle restores 3D tunnel filters & arrow opacity in 2D export while keeping them hidden in 3D export
+  const tunnelStyle = {
+    version: 8,
+    sources: { network: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+    layers: [
+      { id: 'background', type: 'background', paint: {} },
+      { id: 'road-tunnel-line', type: 'line', source: 'network', filter: ['all', ['==', ['get', 'Form'], 'Tunnel'], ['!=', ['get', 'Form'], 'Tunnel']], paint: { 'line-opacity': 0.65 } },
+      { id: 'road-name-label', type: 'symbol', source: 'network', filter: ['all', ['has', 'Name'], ['!=', ['get', 'Form'], 'Tunnel']], layout: { 'text-field': ['get', 'Name'] } },
+      { id: 'road-direction-arrows-tunnel', type: 'symbol', source: 'network', paint: { 'icon-opacity': 0 } },
+    ],
+  }
+  const flatOut = exportStyle(tunnelStyle, { groups: GROUPS, routeKeys: [], perspective: false }, 'http://127.0.0.1/')
+  assert.deepEqual(flatOut.layers.find(l => l.id === 'road-tunnel-line').filter, ['==', ['get', 'Form'], 'Tunnel'])
+  assert.equal(flatOut.layers.find(l => l.id === 'road-tunnel-line').paint['line-opacity'], 0.65)
+  assert.deepEqual(flatOut.layers.find(l => l.id === 'road-name-label').filter, ['has', 'Name'])
+  assert.equal(flatOut.layers.find(l => l.id === 'road-direction-arrows-tunnel').paint['icon-opacity'], undefined)
+
+  const perspOut = exportStyle(tunnelStyle, { groups: GROUPS, routeKeys: [], perspective: true }, 'http://127.0.0.1/')
+  assert.equal(perspOut.layers.find(l => l.id === 'road-tunnel-line').filter.length, 3)
+  assert.equal(perspOut.layers.find(l => l.id === 'road-direction-arrows-tunnel').paint['icon-opacity'], 0)
 })

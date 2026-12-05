@@ -43,8 +43,11 @@ namespace SkylensAtlas.Export
             var allowed = SubMeshFlags.DefaultMissingMesh | SubMeshFlags.HasTransform;
             var trafficFlags = SubMeshFlags.RequireLeftHandTraffic | SubMeshFlags.RequireRightHandTraffic;
             if ((mesh.m_Flags & trafficFlags) != 0)
-                allowed |= World.GetExistingSystemManaged<Game.City.CityConfigurationSystem>().leftHandTraffic
+            {
+                var cityConfig = World.GetExistingSystemManaged<Game.City.CityConfigurationSystem>();
+                allowed |= cityConfig != null && cityConfig.leftHandTraffic
                     ? SubMeshFlags.RequireLeftHandTraffic : SubMeshFlags.RequireRightHandTraffic;
+            }
             if (EntityManager.HasComponent<Game.Objects.NetObject>(building))
                 allowed |= BatchDataHelpers.CalculateNetObjectSubMeshData(
                     EntityManager.GetComponentData<Game.Objects.NetObject>(building));
@@ -74,7 +77,8 @@ namespace SkylensAtlas.Export
             }
             if (mesh.m_LocaleFlags != 0)
             {
-                var locale = World.GetExistingSystemManaged<LocaleMeshStateSystem>().currentLocaleFlags;
+                var localeSystem = World.GetExistingSystemManaged<LocaleMeshStateSystem>();
+                var locale = localeSystem != null ? localeSystem.currentLocaleFlags : default;
                 if (EntityManager.HasComponent<LocaleMeshData>(prefab))
                     locale = BatchDataHelpers.CalculateLocaleMeshFlags(
                         EntityManager.GetComponentData<LocaleMeshData>(prefab), locale);

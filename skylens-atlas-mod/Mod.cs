@@ -85,9 +85,6 @@ namespace SkylensAtlas
         private static string FindWebRoot()
         {
             var candidates = new List<string>();
-            var local = NormalizeDirectoryPath(Path.Combine(Application.persistentDataPath, "Mods", "SkylensAtlas", "web"));
-            if (File.Exists(Path.Combine(local, "index.html"))) return local;
-            candidates.Add(local);
             var assembly = typeof(Mod).Assembly;
             foreach (var codeBase in new[] { false, true })
             {
@@ -112,6 +109,8 @@ namespace SkylensAtlas
             var modCache = NormalizeDirectoryPath(Path.Combine(Application.persistentDataPath, ".cache", "Mods"));
             var expectedVersion = assembly.GetName().Version;
             string fallbackWeb = null;
+            System.Version fallbackVersion = null;
+            DateTime fallbackWriteUtc = DateTime.MinValue;
             foreach (var cacheName in new[] { "pdx_mods", "mods_subscribed" })
             {
                 var cacheRoot = Path.Combine(modCache, cacheName);
@@ -124,20 +123,46 @@ namespace SkylensAtlas
                         var dll = Path.Combine(modDirectory, "SkylensAtlas.dll");
                         var web = Path.Combine(modDirectory, "web");
                         if (!File.Exists(dll) || !File.Exists(Path.Combine(web, "index.html"))) continue;
-                        if (fallbackWeb == null) fallbackWeb = web;
+                        System.Version candidateVersion = null;
                         try
                         {
-                            if (AssemblyName.GetAssemblyName(dll).Version.Equals(expectedVersion))
+                            candidateVersion = AssemblyName.GetAssemblyName(dll).Version;
+                            if (candidateVersion != null && candidateVersion.Equals(expectedVersion))
                                 return web;
                         }
                         catch (BadImageFormatException) { }
                         catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                        var writeUtc = File.GetLastWriteTimeUtc(dll);
+                        var isBetter = fallbackWeb == null;
+                        if (!isBetter && candidateVersion != null && fallbackVersion != null)
+                        {
+                            var cmp = candidateVersion.CompareTo(fallbackVersion);
+                            isBetter = cmp > 0 || (cmp == 0 && writeUtc > fallbackWriteUtc);
+                        }
+                        else if (!isBetter && candidateVersion != null)
+                        {
+                            isBetter = true;
+                        }
+                        else if (!isBetter && fallbackVersion == null && writeUtc > fallbackWriteUtc)
+                        {
+                            isBetter = true;
+                        }
+                        if (isBetter)
+                        {
+                            fallbackWeb = web;
+                            fallbackVersion = candidateVersion;
+                            fallbackWriteUtc = writeUtc;
+                        }
                     }
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
             if (fallbackWeb != null) return fallbackWeb;
+            var local = NormalizeDirectoryPath(Path.Combine(Application.persistentDataPath, "Mods", "SkylensAtlas", "web"));
+            if (File.Exists(Path.Combine(local, "index.html"))) return local;
+            candidates.Add(local);
             throw new FileNotFoundException("SKYLENS Atlas web app was not found. Checked: " + string.Join("; ", candidates));
         }
 
@@ -284,7 +309,9 @@ namespace SkylensAtlas
                 Directory.CreateDirectory(snapshotsDirectory);
                 var styles = NormalizeDirectoryPath(Path.Combine(Application.persistentDataPath, "ModsData", "Carto", "Styles"));
                 path = Path.Combine(root, "staging", Guid.NewGuid().ToString("N"));
-                var cartoOptions = _carto.Export(path);
+                Log.Info("SKYLENS Atlas export started; staging: " + path);
+                var cartoOptions = _carto.Export(path, world);
+                Log.Info("SKYLENS Atlas Carto export finished; capturing extra snapshot data...");
                 ExtraSnapshotData.Capture(path, world, cartoOptions);
                 if (_disposed || generation != _cityGeneration)
                 {

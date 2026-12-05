@@ -20,6 +20,8 @@
 
 **SKYLENS Map Viewer** is an offline map viewer for **Cities: Skylines II**, built on [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps). It provides Windows and Android clients for exploring city snapshots, inspecting buildings and roads, viewing city statistics, and trying experimental route planning. The applications still use the names SKYLENS and SKYLENS Desktop.
 
+> **Note:** This project is developed with AI assistance.
+
 Both clients include the map interface and load city snapshots locally. You can explore your city on a computer or phone without launching the game, connecting to the internet, or uploading city data.
 
 Use it to examine road networks, explore transit connections, compare district population and land use, or show your city on a phone. A snapshot represents **the city at the time of export**: export and import again to see later changes. The viewer cannot open game saves directly, edit your city, or write changes back to the game.
@@ -79,10 +81,10 @@ Download packages from **[Releases](https://github.com/jdxws/citys_skyline2_MapV
 
 | Platform | Download | Description |
 | --- | --- | --- |
-| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS.Desktop-0.1.4-Setup.exe) | v0.1.4 installation wizard with a choice of installation directory |
-| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS.Desktop-0.1.4-Portable.exe) | v0.1.4 portable executable; launch directly |
-| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.4/SKYLENS-Android-0.1.4.apk) | v0.1.4; 3D elevated & high-detail roads, compass & 75° pitch HUD |
-| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.4 (requires Carto #87428) |
+| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS.Desktop-0.1.5-Setup.exe) | v0.1.5 installation wizard with a choice of installation directory |
+| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS.Desktop-0.1.5-Portable.exe) | v0.1.5 portable executable; launch directly |
+| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.5/SKYLENS-Android-0.1.5.apk) | v0.1.5; true-elevation 3D tunnels, fast sparse-graph transit router & tunnel driving fix |
+| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.5 (CS2 1.7.* compatible; requires Carto #87428) |
 
 ### Windows
 
@@ -100,9 +102,9 @@ Supports 64-bit Windows 10/11. Release packages include Electron and the files n
 
 Requires Android 8.0 (API 26) or later. Builds with the same signing certificate can update in place. Keep your original snapshot ZIPs before upgrading; uninstalling clears the application's map library.
 
-**Android v0.1.4 update:** adds true 3D rendering for elevated highways, river bridges, and rail viaducts (supporting both standard roads and High-Detail Roads), plus a compass reset button and up to `75°` 3D pitch controls while keeping the bottom panel layout and gestures. v0.1.4 uses the same signing certificate as v0.1.1 – v0.1.3 (`versionCode 10`) and can update them in place. Android device verification has not been performed for this release.
+**Android v0.1.5 update:** adds true-elevation 3D tunnel rendering with terrain depth occlusion and mountain portals (tunnels no longer drape over mountain ridges), replaces the transit router with a linear-memory sparse-graph Dijkstra engine fixing megacity hangs/white screens, and fixes driving routes avoiding tunnels. v0.1.5 uses the same signing certificate as v0.1.1 – v0.1.4 (`versionCode 11`) and can update them in place. Android device verification has not been performed for this release.
 
-**Older-version upgrade notice:** v0.1.1 – v0.1.4 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
+**Older-version upgrade notice:** v0.1.1 – v0.1.5 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
 
 ## Prepare city data
 
@@ -185,7 +187,7 @@ Click the image export button in the lower-right corner of the map, choose an ex
 
 ## 3D maps and GDP
 
-Enhanced snapshots with `Elevation.tif` or `Building_Heights.json` show a **3D map** button. The camera eases between the two views and switches immediately when reduced motion is enabled. Terrain follows the exported elevation model, matched footprints are extruded using measured building heights in the 2D category palette, and elevated highways, interchanges, river bridges, rail/subway viaducts, and pedestrian overpasses render in true 3D with barriers, box-girders, and bridge piers — supporting both standard roads and **High-Detail Roads** (`Network_Boundary` 3D polygons) as well as 3D PNG exports. Large sites such as airports may use the outline of the entire site.
+Enhanced snapshots with `Elevation.tif` or `Building_Heights.json` show a **3D map** button. The camera eases between the two views and switches immediately when reduced motion is enabled. Terrain follows the exported elevation model, matched footprints are extruded using measured building heights in the 2D category palette, elevated highways, interchanges, river bridges, rail/subway viaducts, and pedestrian overpasses render in true 3D with barriers, box-girders, and bridge piers, and tunnels render at true world elevation beneath terrain with mountain portal hoods — supporting both standard roads and **High-Detail Roads** (`Network_Boundary` 3D polygons) as well as 3D PNG exports. Large sites such as airports may use the outline of the entire site.
 
 For snapshots with elevation data, the independent **Terrain** layer shows elevation colors, shaded relief, and contour lines at 25 m intervals, or 100 m when zoomed out. Enable the layer to include it in an image export. The export dialog also supports saving the current 3D view as a PNG.
 
@@ -248,12 +250,12 @@ Build the installer and portable executable:
 npm run dist
 ```
 
-Expected outputs for version 0.1.4:
+Expected outputs for version 0.1.5:
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.1.4-Setup.exe
-  SKYLENS Desktop-0.1.4-Portable.exe
+  SKYLENS Desktop-0.1.5-Setup.exe
+  SKYLENS Desktop-0.1.5-Portable.exe
 ```
 
 The installer uses a wizard, allows changing the installation directory, and defaults to installing for the current user. The first build needs an internet connection to download npm dependencies, Electron, and NSIS tools. A successful build should still be followed by installation, launch, and uninstall checks. Additional packaging instructions are available in the [Chinese publishing guide](docs/发布与Windows安装包.md).
