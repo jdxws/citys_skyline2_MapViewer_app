@@ -53,7 +53,7 @@
   <ModVersion Value="0.1.6" />
   <ChangeLog>
 v0.1.6 (Hotfix):
-- Fixed an intermittent game freeze/deadlock during map export on Cities: Skylines II 1.7.0f1 when using the managed C# fallback for Carto <= 1.0.18: temporarily switches JobsUtility.JobWorkerCount to 0 (single-threaded) for the Carto export phase and restores it cleanly afterward, eliminating the parallel NativeParallelHashSet capacity/spinlock race in Carto's CollectZoningTypesJob.
+- Fixed an intermittent game freeze/deadlock during map export on Cities: Skylines II 1.7.0f1 when using the managed C# fallback for Carto &lt;= 1.0.18: temporarily switches JobsUtility.JobWorkerCount to 0 (single-threaded) for the Carto export phase and restores it cleanly afterward, eliminating the parallel NativeParallelHashSet capacity/spinlock race in Carto's CollectZoningTypesJob.
   </ChangeLog>
   <GameVersion Value="1.7.*" />
   <Dependency Id="87428" DisplayName="Carto" />
