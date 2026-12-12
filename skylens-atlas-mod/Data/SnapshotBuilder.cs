@@ -99,7 +99,7 @@ namespace SkylensAtlas.Data
                     cartoFiles.Add(relative, info);
             }
             var styleFiles = Array.Empty<(string Path, string Relative)>();
-            if (Directory.Exists(stylesDirectory))
+            if (!string.IsNullOrEmpty(stylesDirectory) && Directory.Exists(stylesDirectory))
             {
                 styleFiles = Directory.GetFiles(stylesDirectory, "*", SearchOption.AllDirectories)
                     .Select(path => (
@@ -108,10 +108,6 @@ namespace SkylensAtlas.Data
                             .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                             .Replace(Path.DirectorySeparatorChar, '/')))
                     .OrderBy(item => item.Relative, StringComparer.Ordinal).ToArray();
-            }
-            else
-            {
-                Mod.Log.Warn("Optional Carto styles directory was not found; continuing without Styles/: " + stylesDirectory);
             }
             foreach (var style in styleFiles)
             {
@@ -139,7 +135,7 @@ namespace SkylensAtlas.Data
             parts.Insert(0, "CityMap-snapshot-layout-v3");
             foreach (var entry in supplemental.OrderBy(item => item.Key, StringComparer.Ordinal))
             {
-                if (entry.Key == "terrain") continue; // Carto raster already participates in the hash.
+                if (entry.Key == "terrain") continue; // Elevation raster already participates in the hash.
                 var info = (Dictionary<string, object>)entry.Value;
                 parts.Add(info["file"] + ":" + info["sha256"]);
             }
@@ -211,7 +207,7 @@ namespace SkylensAtlas.Data
         private static string FindSource(string root, string format, string file)
         {
             var path = Path.Combine(root, format, file);
-            if (!File.Exists(path)) throw new FileNotFoundException("Missing Carto output: " + file, path);
+            if (!File.Exists(path)) throw new FileNotFoundException("Missing exported layer: " + file, path);
             return path;
         }
 

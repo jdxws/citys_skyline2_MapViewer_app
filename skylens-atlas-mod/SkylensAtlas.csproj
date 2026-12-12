@@ -3,7 +3,7 @@
     <Configurations>Debug;Release</Configurations>
     <AssemblyName>SkylensAtlas</AssemblyName>
     <RootNamespace>SkylensAtlas</RootNamespace>
-    <Version>0.1.6</Version>
+    <Version>0.2.0</Version>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisMode>Recommended</AnalysisMode>
     <PublishConfigurationPath>Properties\PublishConfiguration.xml</PublishConfigurationPath>
@@ -22,6 +22,7 @@
   <ItemGroup>
     <Reference Include="Game" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Game.dll" />
     <Reference Include="Colossal.Core" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Core.dll" />
+    <Reference Include="Colossal.Collections" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Collections.dll" />
     <Reference Include="Colossal.Mathematics" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Mathematics.dll" />
     <Reference Include="Colossal.Logging" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.Logging.dll" />
     <Reference Include="Colossal.IO.AssetDatabase" Private="false" HintPath="$(SkylensAtlasGamePath)\Cities2_Data\Managed\Colossal.IO.AssetDatabase.dll" />

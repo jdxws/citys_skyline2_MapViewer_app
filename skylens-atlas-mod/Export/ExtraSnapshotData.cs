@@ -9,6 +9,7 @@ using Game.Common;
 using Game.Prefabs;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SkylensAtlas.Export.Native;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -17,21 +18,21 @@ namespace SkylensAtlas.Export
 {
     internal static class ExtraSnapshotData
     {
-        internal static void Capture(string staging, World world, object cartoOptions)
+        internal static void Capture(string staging, World world)
         {
             if (!File.Exists(Path.Combine(staging, "GeoTIFF", "Elevation.tif")))
-                Mod.Log.Warn("Carto did not produce optional Elevation.tif.");
+                Mod.Log.Warn("Optional Elevation.tif was not produced.");
             CaptureFile(staging, "GeoJSON", "Building_Heights.json",
-                () => new BuildingHeightExport(world, cartoOptions).Collect());
+                () => new BuildingHeightExport(world).Collect());
             CaptureFile(staging, "Economy", "DistrictEconomy.json", () => ReadEconomy(world));
             CaptureFile(staging, "Economy", CityStatisticsExport.FileName, () => CityStatisticsExport.Capture(world));
             try
             {
                 var (centerlines, featureCount) = RoadTurnExport.ReadRoadCenterlines(staging);
                 CaptureFile(staging, "GeoJSON", "Road_Turns.json",
-                    () => new RoadTurnExport(world, cartoOptions).Collect(centerlines, featureCount));
+                    () => new RoadTurnExport(world).Collect(centerlines, featureCount));
                 CaptureFile(staging, "GeoJSON", "Road_Traffic.json",
-                    () => new RoadTrafficExport(world, cartoOptions).Collect(centerlines, featureCount));
+                    () => new RoadTrafficExport(world).Collect(centerlines, featureCount));
             }
             catch (Exception ex)
             {
@@ -92,13 +93,13 @@ namespace SkylensAtlas.Export
     {
         private EntityManager EntityManager { get; }
         private World World { get; }
-        private readonly CartoProjection _projection;
+        private readonly NativeProjection _projection;
 
-        internal BuildingHeightExport(World world, object options)
+        internal BuildingHeightExport(World world)
         {
             World = world;
             EntityManager = world.EntityManager;
-            _projection = new CartoProjection(options);
+            _projection = NativeProjection.Default;
         }
 
         internal JObject Collect()

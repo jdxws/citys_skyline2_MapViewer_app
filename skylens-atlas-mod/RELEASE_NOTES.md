@@ -1,5 +1,11 @@
 # SKYLENS Atlas Release Notes
 
+## 0.2.0
+
+- **Standalone Native Exporter (Zero Carto Dependency)**: Removed the runtime dependency on Carto (`87428`). SKYLENS Atlas now ships its own pure-managed C# ECS exporter (`Export/Native/`) covering WGS84 / UTM 31N projection, streaming UTF-8 GeoJSON, uncompressed `Int16` GeoTIFF (`Depth.tif`, `Elevation.tif`), and all 7 vector layers (`Zoning_Boundary`, `Area_Boundary`, `Building_Boundary`, `POI_Location`, `Route_Centerline`, `Network_Centerline`, `Network_Boundary`).
+- **CS2 Update Resilience**: Runs cleanly on the main thread with zero Burst jobs and zero fixed-capacity `NativeParallelHashSet` containers, eliminating native Burst ABI crashes and worker-thread spinlock deadlocks across game updates.
+- **Full Snapshot Compatibility**: Preserves 100% compatibility with existing Web, Windows Desktop, and Android offline viewers, and aligns `Building_Heights`, `Road_Turns`, and `Road_Traffic` directly onto the built-in `NativeProjection`.
+
 ## 0.1.6
 
 - **Hotfix — CS2 `1.7.0f1` Export Freeze / Deadlock Fix**: Temporarily switches `JobsUtility.JobWorkerCount` to `0` (single-threaded execution on the main thread, restored cleanly in `finally`) during the managed C# fallback around `Carto <= 1.0.18` exports on CS2 `1.7+`. Eliminates an intermittent `UnsafeParallelHashMapBase.AllocEntry` capacity race and `-3` (`SentinelLocked`) worker spinlock deadlock inside Carto's `CollectZoningTypesJob`.

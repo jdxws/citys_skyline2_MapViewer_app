@@ -12,6 +12,7 @@ using Game.Modding;
 using Game.SceneFlow;
 using SkylensAtlas.Data;
 using SkylensAtlas.Export;
+using SkylensAtlas.Export.Native;
 using SkylensAtlas.Hosting;
 using SkylensAtlas.UI;
 using Unity.Entities;
@@ -24,7 +25,6 @@ namespace SkylensAtlas
         internal static readonly ILog Log = LogManager.GetLogger("SkylensAtlas.Mod").SetShowsErrorsInUI(false);
         internal static Mod Current { get; private set; }
         private SkylensAtlasSetting _setting;
-        private CartoAdapter _carto;
         private bool _exporting;
         private LocalMapServer _server;
         private bool _disposed;
@@ -169,7 +169,6 @@ namespace SkylensAtlas
         public void OnLoad(UpdateSystem updateSystem)
         {
             Current = this;
-            _carto = new CartoAdapter();
             _setting = new SkylensAtlasSetting(this);
             _setting.RegisterInOptionsUI();
             AssetDatabase.global.LoadSettings(nameof(SkylensAtlas), _setting, new SkylensAtlasSetting(this));
@@ -213,7 +212,6 @@ namespace SkylensAtlas
                 _setting.UnregisterInOptionsUI();
                 _setting = null;
             }
-            _carto = null;
             Log.Info("SKYLENS Atlas disposed.");
         }
 
@@ -234,7 +232,7 @@ namespace SkylensAtlas
             }
             if (_exporting || _exportRequested) return;
             _exportRequested = true;
-            // Let the Options screen render the loading state before Carto's
+            // Let the Options screen render the loading state before the
             // synchronous game-thread export begins.
             _exportDueUtc = DateTime.UtcNow.AddMilliseconds(250);
             SetState("queued", "Starting map export...");
@@ -293,13 +291,13 @@ namespace SkylensAtlas
             }
             _wasPlayable = true;
 
-            // The settings callback runs on the game thread. Carto accesses ECS here, so do
-            // not send the export to Task.Run.
+            // The settings callback runs on the game thread. Native ECS export reads
+            // live ECS data here, so do not send it to Task.Run.
             _exporting = true;
             var job = _activeJob = ++_jobSequence;
             _jobCancellation = new CancellationTokenSource();
             var cancellation = _jobCancellation.Token;
-            SetState("exporting", "Exporting the current city through Carto...");
+            SetState("exporting", "Exporting the current city...");
             var generation = _cityGeneration;
             string path = null;
             try
@@ -307,12 +305,11 @@ namespace SkylensAtlas
                 var root = GetDefaultDataRoot();
                 var snapshotsDirectory = GetSnapshotsDirectory();
                 Directory.CreateDirectory(snapshotsDirectory);
-                var styles = NormalizeDirectoryPath(Path.Combine(Application.persistentDataPath, "ModsData", "Carto", "Styles"));
                 path = Path.Combine(root, "staging", Guid.NewGuid().ToString("N"));
                 Log.Info("SKYLENS Atlas export started; staging: " + path);
-                var cartoOptions = _carto.Export(path, world);
-                Log.Info("SKYLENS Atlas Carto export finished; capturing extra snapshot data...");
-                ExtraSnapshotData.Capture(path, world, cartoOptions);
+                NativeCityExporter.Export(world, path);
+                Log.Info("SKYLENS Atlas native export finished; capturing extra snapshot data...");
+                ExtraSnapshotData.Capture(path, world);
                 if (_disposed || generation != _cityGeneration)
                 {
                     _exporting = false;
@@ -328,7 +325,7 @@ namespace SkylensAtlas
                     try
                     {
                         _housekeeping?.Wait();
-                        result = SnapshotBuilder.Prepare(path, snapshotsDirectory, styles, cancellation);
+                        result = SnapshotBuilder.Prepare(path, snapshotsDirectory, null, cancellation);
                     }
                     catch (Exception ex) { error = ex; }
                     finally { DeleteStaging(path); }
@@ -341,7 +338,7 @@ namespace SkylensAtlas
                     try
                     {
                         _housekeeping?.Wait();
-                        return SnapshotBuilder.Prepare(stagingPath, snapshotsDirectory, styles, cancellation);
+                        return SnapshotBuilder.Prepare(stagingPath, snapshotsDirectory, null, cancellation);
                     }
                     finally { DeleteStaging(stagingPath); }
                 }).ContinueWith(task => context.Post(_ =>

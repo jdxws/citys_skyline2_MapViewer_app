@@ -4,7 +4,7 @@ Independent enhanced Cities: Skylines II map exporter & browser viewer derived f
 
 ## Features
 
-- One-click Carto export + built-in local web server (`ModsData/SkylensAtlas/snapshots`)
+- Standalone one-click native ECS export (no Carto required, zero Burst jobs) + built-in local web server (`ModsData/SkylensAtlas/snapshots`)
 - 3D terrain elevation & measured building heights
 - Intersection turn-restriction export (`GeoJSON/Road_Turns.json`)
 - Real per-direction CS2 `LaneFlow` traffic congestion export (`GeoJSON/Road_Traffic.json`)

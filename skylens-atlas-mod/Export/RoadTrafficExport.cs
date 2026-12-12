@@ -6,6 +6,7 @@ using Game.Common;
 using Game.Net;
 using Game.Simulation;
 using Newtonsoft.Json.Linq;
+using SkylensAtlas.Export.Native;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -22,7 +23,7 @@ namespace SkylensAtlas.Export
         private const float MinObservedDuration = 0.05f;
         private readonly World _world;
         private readonly EntityManager _entities;
-        private readonly CartoProjection _projection;
+        private readonly NativeProjection _projection;
         private readonly Dictionary<Entity, (double lon, double lat)> _points = new();
 
         private struct DirAccum
@@ -34,11 +35,11 @@ namespace SkylensAtlas.Export
             internal int OffsetLanes;
         }
 
-        internal RoadTrafficExport(World world, object cartoOptions)
+        internal RoadTrafficExport(World world)
         {
             _world = world;
             _entities = world.EntityManager;
-            _projection = new CartoProjection(cartoOptions);
+            _projection = NativeProjection.Default;
         }
 
         internal JObject Collect(
@@ -135,10 +136,10 @@ namespace SkylensAtlas.Export
         }
 
         private bool TryCollectRoadFlow(Entity roadEntity, bool reversed, float4 timeFactors,
-            out double? cartoForward, out double? cartoBackward)
+            out double? lineForward, out double? lineBackward)
         {
-            cartoForward = null;
-            cartoBackward = null;
+            lineForward = null;
+            lineBackward = null;
             if (!_entities.HasBuffer<SubLane>(roadEntity)) return false;
 
             DirAccum fwd = default;
@@ -157,8 +158,8 @@ namespace SkylensAtlas.Export
                 bool gameForward = twoWay || delta.y > delta.x;
                 bool gameBackward = twoWay || delta.x > delta.y;
 
-                bool toCartoFwd = reversed ? gameBackward : gameForward;
-                bool toCartoBwd = reversed ? gameForward : gameBackward;
+                bool toLineFwd = reversed ? gameBackward : gameForward;
+                bool toLineBwd = reversed ? gameForward : gameBackward;
 
                 bool hasFlow = _entities.HasComponent<LaneFlow>(lane);
                 LaneFlow flow = hasFlow ? _entities.GetComponentData<LaneFlow>(lane) : default;
@@ -166,8 +167,8 @@ namespace SkylensAtlas.Export
                 float4 dist = hasFlow ? math.max(flow.m_Distance, float4.zero) : float4.zero;
                 float offsetFlow = math.saturate(1f - car.m_FlowOffset / 256f);
 
-                if (toCartoFwd) Accumulate(ref fwd, dur, dist, offsetFlow, hasFlow);
-                if (toCartoBwd) Accumulate(ref bwd, dur, dist, offsetFlow, hasFlow);
+                if (toLineFwd) Accumulate(ref fwd, dur, dist, offsetFlow, hasFlow);
+                if (toLineBwd) Accumulate(ref bwd, dur, dist, offsetFlow, hasFlow);
             }
 
             if (fwd.Lanes == 0 && bwd.Lanes == 0) return false;
@@ -176,9 +177,9 @@ namespace SkylensAtlas.Export
             float4 roadDur = math.max(road.m_TrafficFlowDuration0 + road.m_TrafficFlowDuration1, float4.zero);
             float4 roadDist = math.max(road.m_TrafficFlowDistance0 + road.m_TrafficFlowDistance1, float4.zero);
 
-            if (fwd.Lanes > 0) cartoForward = ResolveFlowSpeed(fwd, roadDur, roadDist, timeFactors);
-            if (bwd.Lanes > 0) cartoBackward = ResolveFlowSpeed(bwd, roadDur, roadDist, timeFactors);
-            return cartoForward.HasValue || cartoBackward.HasValue;
+            if (fwd.Lanes > 0) lineForward = ResolveFlowSpeed(fwd, roadDur, roadDist, timeFactors);
+            if (bwd.Lanes > 0) lineBackward = ResolveFlowSpeed(bwd, roadDur, roadDist, timeFactors);
+            return lineForward.HasValue || lineBackward.HasValue;
         }
 
         private static void Accumulate(ref DirAccum acc, float4 dur, float4 dist, float offsetFlow, bool hasFlow)
@@ -246,7 +247,7 @@ namespace SkylensAtlas.Export
             var position = _entities.GetComponentData<Node>(node).m_Position;
             var (lon, lat) = _projection.ToWgs84(position.x, position.z);
             if (!IsPoint(lon, lat)) return false;
-            point = (Math.Round(lon, 9), Math.Round(lat, 9));
+            point = (Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero));
             _points.Add(node, point);
             return true;
         }

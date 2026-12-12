@@ -88,7 +88,7 @@
 | Windows 安装版 | [下载 Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Setup.exe) | v0.1.6 安装向导版，可选择安装目录 |
 | Windows 免安装版 | [下载 Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Portable.exe) | v0.1.6 免安装版，双击启动 |
 | Android | [下载 APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS-Android-0.1.6.apk) | v0.1.6，随模组热修复同步发布（客户端功能与 v0.1.5 一致） |
-| CS2 配套模组 | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.1.6（热修复 CS2 1.7.* 导出卡死问题，需依赖 Carto #87428） |
+| CS2 配套模组 | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.2.0（独立纯托管原生导出，**无需 Carto 依赖**，适配 CS2 1.7.*） |
 
 ### Windows
 
@@ -114,7 +114,7 @@
 
 查看地图前，需要先从游戏中导出一份城市快照。
 
-1. 在《城市：天际线 2》中安装并启用配套模组 **[SKYLENS Atlas](https://mods.paradoxplaza.com/mods/170099/Windows)**（Paradox Mods ID `170099`，推荐，支持 3D 地形、建筑实测高度、路口禁转与按方向拥堵数据，并可自定义导出目录）或原版 **SKYLENS MAPS** 模组。
+1. 在《城市：天际线 2》中安装并启用配套模组 **[SKYLENS Atlas](https://mods.paradoxplaza.com/mods/170099/Windows)**（Paradox Mods ID `170099`，推荐，v0.2.0 起已完全独立无需 Carto，支持 3D 地形、建筑实测高度、路口禁转与按方向拥堵数据，并可自定义导出目录）或原版 **SKYLENS MAPS** 模组。
 2. 按模组说明生成城市快照。
 3. 找到导出的 ZIP、`exported_files` 文件夹、自定义导出目录，或游戏目录中的 `ModsData/SkylensAtlas/snapshots/<id>` / `ModsData/CityMap/snapshots/<id>`。
 4. 把 ZIP 或文件夹传到目标设备。

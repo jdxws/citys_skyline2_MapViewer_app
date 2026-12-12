@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace SkylensAtlas.Data
 {
-    // Carto currently writes uncompressed, single-band, strip-based GeoTIFFs.
+    // Native exporter writes uncompressed, single-band, strip-based GeoTIFFs.
     // Reject other TIFF layouts explicitly instead of publishing a wrong mask.
     internal static class WaterMaskBuilder
     {
@@ -25,7 +25,7 @@ namespace SkylensAtlas.Data
                     tiff.One(259) != 1 || tiff.One(277) != 1 ||
                     (bits != 16 && bits != 32) || (sampleFormat != 1 && sampleFormat != 2 && sampleFormat != 3) ||
                     (sampleFormat == 3 && bits != 32) || tiff.Optional(284, 1) != 1)
-                    throw new InvalidDataException("Unsupported Carto Depth.tif layout");
+                    throw new InvalidDataException("Unsupported Depth.tif layout");
 
                 var keys = tiff.Shorts(34735);
                 var epsg = 0;

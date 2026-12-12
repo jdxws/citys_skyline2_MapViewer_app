@@ -6,6 +6,7 @@ using Game.Common;
 using Game.Net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SkylensAtlas.Export.Native;
 using Unity.Collections;
 using Unity.Entities;
 using CarLaneData = Game.Prefabs.CarLaneData;
@@ -19,7 +20,7 @@ namespace SkylensAtlas.Export
     internal sealed class RoadTurnExport
     {
         private readonly EntityManager _entities;
-        private readonly CartoProjection _projection;
+        private readonly NativeProjection _projection;
         private readonly Dictionary<Entity, (double lon, double lat)> _points = new();
 
         private sealed class RoadMatch
@@ -81,10 +82,10 @@ namespace SkylensAtlas.Export
             internal int UnsafeFallbackApproaches;
         }
 
-        internal RoadTurnExport(World world, object cartoOptions)
+        internal RoadTurnExport(World world)
         {
             _entities = world.EntityManager;
-            _projection = new CartoProjection(cartoOptions);
+            _projection = NativeProjection.Default;
         }
 
         internal static (Dictionary<((double, double), (double, double)), (int index, string direction)> Centerlines, int FeatureCount)
@@ -99,7 +100,7 @@ namespace SkylensAtlas.Export
             using (var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
             {
                 if (!reader.Read() || reader.TokenType != JsonToken.StartObject)
-                    throw new InvalidDataException("Carto centerlines root must be a JSON object.");
+                    throw new InvalidDataException("Network centerlines root must be a JSON object.");
                 while (reader.Read() && reader.TokenType != JsonToken.EndObject)
                 {
                     if (reader.TokenType != JsonToken.PropertyName)
@@ -109,7 +110,7 @@ namespace SkylensAtlas.Export
                     if (propName == "features")
                     {
                         if (reader.TokenType != JsonToken.StartArray)
-                            throw new InvalidDataException("Carto centerlines contain no feature array.");
+                            throw new InvalidDataException("Network centerlines contain no feature array.");
                         foundFeatures = true;
                         while (reader.Read() && reader.TokenType != JsonToken.EndArray)
                         {
@@ -137,7 +138,7 @@ namespace SkylensAtlas.Export
                 }
             }
             if (!foundFeatures)
-                throw new InvalidDataException("Carto centerlines contain no feature array.");
+                throw new InvalidDataException("Network centerlines contain no feature array.");
             return (centerlines, featureCount);
         }
 
@@ -535,7 +536,7 @@ namespace SkylensAtlas.Export
             var position = _entities.GetComponentData<Node>(node).m_Position;
             var (lon, lat) = _projection.ToWgs84(position.x, position.z);
             if (!IsPoint(lon, lat)) return false;
-            point = (Math.Round(lon, 9), Math.Round(lat, 9));
+            point = (Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero));
             _points.Add(node, point);
             return true;
         }
@@ -546,7 +547,7 @@ namespace SkylensAtlas.Export
             if (!(value is JArray coordinates) || coordinates.Count < 2) return false;
             double lon = (double)coordinates[0], lat = (double)coordinates[1];
             if (!IsPoint(lon, lat)) return false;
-            point = (Math.Round(lon, 9), Math.Round(lat, 9));
+            point = (Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero));
             return true;
         }
 

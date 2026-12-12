@@ -258,7 +258,7 @@
     const note = document.createElement('p')
     note.className = 'skylens-insights-note'
     note.textContent = cachedSummary?.economy
-      ? { zh: '利润与工资来自 Carto。GDP 数据来自统计局。', ko: '이익과 임금은 Carto, GDP는 통계국에서 가져옵니다.' }[document.documentElement.lang.split('-')[0]] || 'Profit and wages come from Carto. GDP comes from the Bureau of Statistics.'
+      ? { zh: '利润与工资来自 SKYLENS Atlas 地图导出。GDP 数据来自统计局。', ko: '이익과 임금은 SKYLENS Atlas 지도 내보내기에서, GDP는 통계국에서 가져옵니다.' }[document.documentElement.lang.split('-')[0]] || 'Profit and wages come from SKYLENS Atlas map export. GDP comes from the Bureau of Statistics.'
       : t('GDP and personal income are not exported as named measures. Profit is the source Profit field; profit per resident is only a derived comparison, not GDP per capita. Wage is the source Wage field (unit not specified), weighted by Labor for the city figure.')
     fragment.append(note)
 

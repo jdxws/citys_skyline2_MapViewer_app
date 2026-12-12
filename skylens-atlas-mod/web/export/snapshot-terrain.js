@@ -1,4 +1,4 @@
-// Carto Int16/Float32, single-band, uncompressed GeoTIFFs with a WGS84 UTM grid.
+// Int16/Float32, single-band, uncompressed GeoTIFFs with a WGS84 UTM grid.
 export function readTerrainTiff(buffer) {
   const view = new DataView(buffer)
   const order = view.getUint16(0)
@@ -25,7 +25,7 @@ export function readTerrainTiff(buffer) {
   if (!width || !height || width * height > 25_000_000 || val(259, 1) !== 1 || val(277, 1) !== 1 ||
       !((bits === 16 && format === 2) || (bits === 32 && format === 3)) ||
       !rows || strips?.length !== Math.ceil(height / rows) || sizes?.length !== strips.length)
-    throw new Error('请使用 Carto 的 Int16 或 Float32 高程 GeoTIFF')
+    throw new Error('请使用 Int16 或 Float32 高程 GeoTIFF')
   for (let i = 0; i < strips.length; i++) {
     const required = Math.min(rows, height - i * rows) * width * bytes
     if (sizes[i] < required || strips[i] + required > buffer.byteLength) throw new Error('高程像素数据不完整')

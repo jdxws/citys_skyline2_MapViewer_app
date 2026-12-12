@@ -1,7 +1,7 @@
 <Publish>
   <ModId Value="170099" />
   <DisplayName Value="SKYLENS Atlas" />
-  <ShortDescription Value="3D city atlas, turn-aware &amp; traffic-aware navigation, transit and statistics viewer (Carto companion, AI-assisted)." />
+  <ShortDescription Value="Standalone 3D city atlas, turn-aware &amp; traffic-aware navigation, transit and statistics viewer (no Carto required, AI-assisted)." />
   <LongDescription>
 **SKYLENS Atlas** exports your Cities: Skylines II city with one click and opens an interactive 3D map, transit atlas, navigation engine, and city insights dashboard in your browser — with matching offline Windows &amp; Android companion apps.
 
@@ -18,13 +18,13 @@
 
 ### How to Use
 
-1. Install and enable the required dependency **Carto** (`87428`).
+1. Subscribe and enable **SKYLENS Atlas** (standalone — **no Carto or other mod dependencies required**).
 2. Load a city save, open **Options &gt; SKYLENS Atlas**, and click **LAUNCH SKYLENS ATLAS**.
 3. Use **Open exported data folder** to copy or zip snapshots for the Windows or Android offline viewer.
 
 ### 中文简介
 
-**SKYLENS Atlas** 是一款基于 Carto 的《都市：天际线 2》一键城市地图与导航模组，支持在浏览器中直接打开增强版城市地图，并与 Windows / Android 离线客户端无缝互通。
+**SKYLENS Atlas** 是一款完全独立、**无需 Carto 依赖**的《都市：天际线 2》一键 3D 城市地图与导航模组，内置纯托管 C# 原生导出引擎，支持在浏览器中直接打开增强版城市地图，并与 Windows / Android 离线客户端无缝互通。
 
 &gt; **说明**：本项目由 AI 辅助完成。
 
@@ -39,8 +39,7 @@
 - Licensed under **GPL-3.0-only**.
 - Developed with AI assistance (由 AI 辅助完成).
 - Source code &amp; offline apps: [GitHub Repository](https://github.com/jdxws/citys_skyline2_MapViewer_app)
-- Based on and extended from [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps) (GPL-3.0-only) and includes MIT-licensed city statistics export helpers derived from [CSLModernMap-CodeMod](https://github.com/Liuiuera/CSLModernMap-CodeMod).
-- Requires **Carto** (separate mod, not bundled).
+- Based on and extended from [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps) (GPL-3.0-only), includes MIT-licensed city statistics &amp; height helpers derived from [CSLModernMap-CodeMod](https://github.com/Liuiuera/CSLModernMap-CodeMod), and implements a standalone pure-managed native exporter whose GeoJSON/GeoTIFF schema and geometry conventions reference MIT-licensed [Carto](https://github.com/taipei-native/Carto).
   </LongDescription>
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Screenshot Value="Properties/Screenshots/01-3d-terrain-buildings.jpg" />
@@ -50,13 +49,14 @@
   <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
   <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="0.1.6" />
+  <ModVersion Value="0.2.0" />
   <ChangeLog>
-v0.1.6 (Hotfix):
-- Fixed an intermittent game freeze/deadlock during map export on Cities: Skylines II 1.7.0f1 when using the managed C# fallback for Carto &lt;= 1.0.18: temporarily switches JobsUtility.JobWorkerCount to 0 (single-threaded) for the Carto export phase and restores it cleanly afterward, eliminating the parallel NativeParallelHashSet capacity/spinlock race in Carto's CollectZoningTypesJob.
+v0.2.0 (Standalone Native Exporter — No Carto Required):
+- Completely removed the runtime dependency on Carto (`87428`). SKYLENS Atlas is now a standalone mod with its own built-in pure-managed C# ECS exporter producing all 7 GeoJSON layers (`Zoning_Boundary`, `Area_Boundary`, `Building_Boundary`, `POI_Location`, `Route_Centerline`, `Network_Centerline`, `Network_Boundary`) and 2 GeoTIFF rasters (`Depth.tif`, `Elevation.tif`).
+- Zero Burst jobs in the export pipeline: immune to CS2 patch struct-layout ABI crashes and parallel hash-set deadlocks.
+- 100% snapshot schema compatibility with existing Web, Windows Desktop, and Android offline viewers.
   </ChangeLog>
   <GameVersion Value="1.7.*" />
-  <Dependency Id="87428" DisplayName="Carto" />
   <ExternalLink Type="github" Url="https://github.com/jdxws/citys_skyline2_MapViewer_app" />
   <Disclosure>The mod thumbnail image was generated with AI assistance, and AI coding tools were used to assist with parts of the code and documentation.</Disclosure>
 </Publish>
