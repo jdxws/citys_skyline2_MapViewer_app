@@ -42,6 +42,9 @@ export function patchRoadTurnBundle(source) {
 }
 
 export function patchRoadTurnWorker(source) {
+  // A road without personal-car access can still be used by the walking graph.
+  const access = 'const direction=mode==="walk"&&isRoad&&properties.Direction==="None"?"Both":properties.Direction;'
+  if (!source.includes(access)) source = replaceOne(source, 'const direction=properties.Direction;', access)
   const coordinates = 'coordinates:path.map(edge=>edge.coordinates),'
   if (source.includes(coordinates)) {
     source = replaceOne(source, coordinates,

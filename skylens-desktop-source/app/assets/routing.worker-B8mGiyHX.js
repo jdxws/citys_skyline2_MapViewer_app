@@ -208,7 +208,7 @@ class et{
     for(const[featureId,feature]of network.features.entries()){
       const properties=feature.properties??{},isRoad=O(properties.Object,"Road");
       if(mode==="vehicle"?!isRoad:!(O(properties.Object,"Pathway")||isRoad&&properties.Category!=="Highway"))continue;
-      const direction=properties.Direction;
+      const direction=mode==="walk"&&isRoad&&properties.Direction==="None"?"Both":properties.Direction;
       if(direction!=="Both"&&direction!=="Forward"&&direction!=="Backward"){this.excluded.direction++;continue}
       const rawCoordinates=feature.geometry?.coordinates;
       if(feature.geometry?.type!=="LineString"||!Array.isArray(rawCoordinates)||rawCoordinates.length<2){this.excluded.geometry++;continue}

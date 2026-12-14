@@ -11,8 +11,18 @@ function insideRing(x, y, ring) {
 }
 
 export function matchBuildingHeights(footprints, heights) {
+  // A snapshot-local ECS identity remains unambiguous even for overlapping lots.
+  // Never transfer the height of an unmatched/duplicate entity onto a nearby building.
+  const byEntity = new Map()
+  const entityKey = feature => feature?.properties?.entity_index
+  const validKey = id => Number.isSafeInteger(id) && id >= 0
+  footprints.features.forEach((feature, index) => {
+    const id = entityKey(feature)
+    if (validKey(id)) byEntity.set(id, byEntity.has(id) ? null : index)
+  })
+  const keyed = byEntity.size > 0 && heights.features.some(feature => validKey(entityKey(feature)))
   const index = new Map(), byId = new Map()
-  footprints.features.forEach((feature, id) => {
+  if (!keyed) footprints.features.forEach((feature, id) => {
     const geometry = feature.geometry
     const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates] :
       geometry?.type === 'MultiPolygon' ? geometry.coordinates : []
@@ -37,6 +47,13 @@ export function matchBuildingHeights(footprints, heights) {
   const matches = new Map(), ambiguous = new Set()
   for (const { geometry, properties } of heights.features) {
     if (geometry?.type !== 'Point' || !Number.isFinite(properties?.height_m) || properties.height_m <= 0) continue
+    if (keyed) {
+      const id = byEntity.get(properties.entity_index)
+      if (id == null || !['Polygon', 'MultiPolygon'].includes(footprints.features[id]?.geometry?.type)) continue
+      if (matches.has(id)) ambiguous.add(id)
+      else matches.set(id, properties.height_m)
+      continue
+    }
     const [x, y] = geometry.coordinates
     const candidates = index.get(`${cell(x)},${cell(y)}`) ?? []
     const inside = [...candidates].filter(id => byId.get(id).some(([outline, ...holes]) =>

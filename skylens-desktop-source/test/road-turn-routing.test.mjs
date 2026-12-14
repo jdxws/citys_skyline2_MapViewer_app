@@ -124,6 +124,32 @@ test('real per-direction traffic slows only the congested direction and spares s
   assert(shortestBwd.seconds * 4 < shortestFwd.seconds)
 })
 
+test('a closed ring permits circulating before returning along the same arm', () => {
+  const contact = [0, .003], far = [0, .005], merge = [0, 0]
+  const branch = [.005, 0], origin = [0, -.005]
+  const features = [
+    line([origin, merge]), line([merge, contact]), line([merge, branch], 'Forward'),
+    line([[.001, .004], far, [-.001, .004], contact, [.001, .004]], 'Forward'),
+  ]
+  const route = startWorker(features, [
+    { point: merge, blocked: [[0, 2], [0, 0], [1, 1]] },
+    { point: contact, blocked: [[1, 1]] },
+  ])
+  for (const path of route([0, -.004], [.004, 0]).routes) {
+    assert(path.featureIds.includes(3))
+    assert(path.coordinates.some(pair => pair.some(([x, y]) => x === far[0] && y === far[1])))
+  }
+})
+
+test('a road explicitly closed to private cars stays available on foot', () => {
+  const self = { postMessage() {} }
+  const context = vm.createContext({ self, console })
+  vm.runInContext(worker.replace('class et{', 'class et{ static { globalThis.Graph = this }'), context)
+  const network = { features: [line([[0, 0], [.002, 0]], 'None')] }
+  assert.equal(new context.Graph('vehicle', network).segments.length, 0)
+  assert.equal(new context.Graph('walk', network).segments[0].direction, 'Both')
+})
+
 test('same-segment real traffic respects travel direction', () => {
   const features = [line([[0, 0], [0.01, 0]], 'Both', { Limit: 50, Volume: 50 })]
   const traffic = {

@@ -1,5 +1,11 @@
 import { exportStyle, validateSize, routeKey, squareSvg } from './export-model.mjs'
 
+// The mesh uses "pathways" while the layer picker and 2D styles use "paths".
+export function roadMeshGroups(groups) {
+  return new Set(groups.filter(group => ['roads', 'tracks', 'paths'].includes(group))
+    .map(group => group === 'paths' ? 'pathways' : group))
+}
+
 export async function snapshotSession() {
   const response = await fetch(new URL('session.json', document.baseURI), { cache: 'no-store' })
   if (!response.ok) throw new Error('无法读取当前地图快照')
@@ -64,11 +70,13 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
     const canvas = map.getCanvas()
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
     if (gl && size > Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))) throw new Error('设备不支持此分辨率，请选择更小的尺寸')
-    // Copy dynamically registered POI icons. styleimagemissing runs after the style is installed.
-    map.on('styleimagemissing', event => {
-      const image = live.getImage(event.id)
-      if (image && !map.hasImage(event.id)) map.addImage(event.id, image.data, { pixelRatio: image.pixelRatio, sdf: image.sdf })
-    })
+    // Resolve dynamic POIs and direction arrows for the independent export map.
+    const copyImage = id => {
+      const image = live.getImage(id)
+      if (image && !map.hasImage(id)) map.addImage(id, image.data, { pixelRatio: image.pixelRatio, sdf: image.sdf })
+    }
+    if (map.setMissingStyleImageResolver) map.setMissingStyleImageResolver(copyImage)
+    else map.on('styleimagemissing', event => copyImage(event.id))
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => finish(new Error('地图渲染超时，请降低分辨率或减少图层')), 90000)
       const abort = () => finish(abortError())
@@ -79,8 +87,8 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
       map.once('load', async () => {
         try {
           if (options.perspective && window.skylens3DRoads?.isActive?.()) {
-            const enabledGroups = new Set(options.groups)
-            if (enabledGroups.has('roads') || enabledGroups.has('tracks') || enabledGroups.has('pathways')) {
+            const enabledGroups = roadMeshGroups(options.groups)
+            if (enabledGroups.size) {
               const roadLayer = window.skylens3DRoads.createLayer({
                 id: 'skylens-3d-roads',
                 visibilityCheck: group => enabledGroups.has(group),

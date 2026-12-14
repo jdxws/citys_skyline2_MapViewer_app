@@ -1,16 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Game.Common;
 using Game.Net;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SkylensAtlas.Export.Native;
-using Unity.Collections;
 using Unity.Entities;
-using CarLaneData = Game.Prefabs.CarLaneData;
-using CarTypes = Game.Vehicles.CarTypes;
 using NetGeometryData = Game.Prefabs.NetGeometryData;
 using PathNode = Game.Pathfind.PathNode;
 using PrefabRef = Game.Prefabs.PrefabRef;
@@ -19,6 +14,7 @@ namespace SkylensAtlas.Export
 {
     internal sealed class RoadTurnExport
     {
+        private readonly RoadTrafficExport _traffic;
         private readonly EntityManager _entities;
         private readonly NativeProjection _projection;
         private readonly Dictionary<Entity, (double lon, double lat)> _points = new();
@@ -82,106 +78,32 @@ namespace SkylensAtlas.Export
             internal int UnsafeFallbackApproaches;
         }
 
-        internal RoadTurnExport(World world)
+        internal RoadTurnExport(World world, RoadTrafficExport traffic)
         {
             _entities = world.EntityManager;
             _projection = NativeProjection.Default;
+            _traffic = traffic;
         }
 
-        internal static (Dictionary<((double, double), (double, double)), (int index, string direction)> Centerlines, int FeatureCount)
-            ReadRoadCenterlines(string staging)
+        internal JObject Collect()
         {
-            var path = Path.Combine(staging, "GeoJSON", "Network_Centerline.json");
-            var centerlines = new Dictionary<((double, double), (double, double)), (int index, string direction)>();
-            int featureCount = 0;
-            bool foundFeatures = false;
-            using (var stream = File.OpenRead(path))
-            using (var text = new StreamReader(stream))
-            using (var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None })
-            {
-                if (!reader.Read() || reader.TokenType != JsonToken.StartObject)
-                    throw new InvalidDataException("Network centerlines root must be a JSON object.");
-                while (reader.Read() && reader.TokenType != JsonToken.EndObject)
-                {
-                    if (reader.TokenType != JsonToken.PropertyName)
-                        throw new InvalidDataException("Invalid GeoJSON root in Network_Centerline.json.");
-                    var propName = (string)reader.Value;
-                    if (!reader.Read()) throw new InvalidDataException("Truncated Network_Centerline.json.");
-                    if (propName == "features")
-                    {
-                        if (reader.TokenType != JsonToken.StartArray)
-                            throw new InvalidDataException("Network centerlines contain no feature array.");
-                        foundFeatures = true;
-                        while (reader.Read() && reader.TokenType != JsonToken.EndArray)
-                        {
-                            if (reader.TokenType != JsonToken.StartObject)
-                                throw new InvalidDataException("Invalid feature in Network_Centerline.json.");
-                            int i = featureCount++;
-                            var feature = JObject.Load(reader);
-                            var props = feature["properties"];
-                            if (!string.Equals((string)props?["Object"], "Road", StringComparison.Ordinal) &&
-                                !((string)props?["Object"] ?? "").Split(',').Any(value => value.Trim() == "Road")) continue;
-                            if ((string)feature["geometry"]?["type"] != "LineString" ||
-                                !(feature["geometry"]["coordinates"] is JArray line) || line.Count < 2) continue;
-                            if (!TryPoint(line.First, out var start) || !TryPoint(line.Last, out var end) || start == end) continue;
-                            var key = (start, end);
-                            var reverse = (end, start);
-                            if (centerlines.ContainsKey(key) || centerlines.ContainsKey(reverse))
-                            {
-                                centerlines[key] = (-1, null);
-                                centerlines[reverse] = (-1, null);
-                            }
-                            else centerlines.Add(key, (i, (string)props["Direction"]));
-                        }
-                    }
-                    else reader.Skip();
-                }
-            }
-            if (!foundFeatures)
-                throw new InvalidDataException("Network centerlines contain no feature array.");
-            return (centerlines, featureCount);
-        }
-
-        internal JObject Collect(
-            Dictionary<((double, double), (double, double)), (int index, string direction)> centerlines,
-            int featureCount)
-        {
-
             var roads = new Dictionary<Entity, RoadMatch>();
-            var usedFeatures = new Dictionary<int, Entity>();
             var junctions = new HashSet<Entity>();
-            using (var query = _entities.CreateEntityQuery(new EntityQueryDesc
+            foreach (var pair in _traffic.Roads)
             {
-                All = new[] { ComponentType.ReadOnly<Road>(), ComponentType.ReadOnly<Edge>() },
-                None = new[] { ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Game.Tools.Temp>() }
-            }))
-            using (var entities = query.ToEntityArray(Allocator.Temp))
-            {
-                foreach (var entity in entities)
+                var entity = pair.Key;
+                var record = pair.Value;
+                if (!record.forward.HasValue && !record.backward.HasValue) continue;
+                var edge = _entities.GetComponentData<Edge>(entity);
+                if (edge.m_Start == edge.m_End || !TryNodePoint(edge.m_Start, out var start) ||
+                    !TryNodePoint(edge.m_End, out var end) || start == end) continue;
+                junctions.Add(edge.m_Start);
+                junctions.Add(edge.m_End);
+                roads.Add(entity, new RoadMatch
                 {
-                    var edge = _entities.GetComponentData<Edge>(entity);
-                    if (edge.m_Start == edge.m_End || !TryNodePoint(edge.m_Start, out var start) ||
-                        !TryNodePoint(edge.m_End, out var end) || start == end) continue;
-                    junctions.Add(edge.m_Start);
-                    junctions.Add(edge.m_End);
-
-                    var reversed = !centerlines.TryGetValue((start, end), out var match);
-                    if (reversed && !centerlines.TryGetValue((end, start), out match)) continue;
-                    if (match.index < 0) continue;
-                    if (usedFeatures.TryGetValue(match.index, out var duplicate))
-                    {
-                        roads.Remove(duplicate);
-                        continue;
-                    }
-                    usedFeatures.Add(match.index, entity);
-                    if (!TryRoadDirections(entity, out var forward, out var backward)) continue;
-                    if ((reversed ? backward : forward) != (match.direction == "Both" || match.direction == "Forward") ||
-                        (reversed ? forward : backward) != (match.direction == "Both" || match.direction == "Backward")) continue;
-                    roads.Add(entity, new RoadMatch
-                    {
-                        Entity = entity, Edge = edge, Feature = match.index, Forward = forward, Backward = backward,
-                    });
-                }
+                    Entity = entity, Edge = edge, Feature = record.feature,
+                    Forward = record.forward.HasValue, Backward = record.backward.HasValue,
+                });
             }
 
             // The viewer shares vertices by XY. An overlapping but distinct game node
@@ -210,6 +132,10 @@ namespace SkylensAtlas.Export
                 {
                     var road = edge.m_Edge;
                     if (!_entities.HasComponent<Road>(road) || !IsCurrent(road)) continue;
+                    // Public-only/forbidden edges are absent from the car graph. An unknown
+                    // or omitted edge still invalidates the junction, as in legacy exports.
+                    if (_traffic.Roads.TryGetValue(road, out var access) &&
+                        !access.forward.HasValue && !access.backward.HasValue) continue;
                     if (!roads.TryGetValue(road, out var match) ||
                         (match.Edge.m_Start != node && match.Edge.m_End != node))
                     {
@@ -232,11 +158,25 @@ namespace SkylensAtlas.Export
                 var (lon, lat) = _points[node];
                 result.Add(new JObject { ["point"] = new JArray(lon, lat), ["blocked"] = blocked });
             }
+            // A roundabout is drawn as a one-way ring, with vertices at the actual
+            // contact points. Do not allow an immediate reversal on the same arm;
+            // returning along that arm after circulating around the ring remains legal.
+            var existing = new HashSet<(double, double)>(_points.Values);
+            foreach (var contact in _traffic.RingContacts)
+            {
+                if (!_traffic.WrittenRings.Contains(contact.node) || !roads.TryGetValue(contact.road, out var road) ||
+                    !existing.Add((contact.lon, contact.lat))) continue;
+                result.Add(new JObject
+                {
+                    ["point"] = new JArray(contact.lon, contact.lat),
+                    ["blocked"] = new JArray { new JArray(road.Feature, road.Feature) }
+                });
+            }
             Mod.Log.Info($"SKYLENS Atlas road turns: {roads.Count} matched roads, {examined} verified junctions, {result.Count} restricted " +
                 $"(unsafeBlocked={stats.UnsafeBlockedPairs}, noLaneUturns={stats.NoLaneUturnsBlocked}, multiHop={stats.MultiHopJunctions}, " +
                 $"fallback={stats.UnsafeFallbackApproaches}, unobservedApproaches={stats.UnobservedApproaches}, " +
                 $"skipped: overlap={stats.SkippedOverlap}, roundabout={stats.SkippedRoundabout}, unmatched={stats.SkippedUnmatched}).");
-            return new JObject { ["schemaVersion"] = 1, ["networkFeatures"] = featureCount, ["junctions"] = result };
+            return new JObject { ["schemaVersion"] = 1, ["networkFeatures"] = _traffic.FeatureCount, ["junctions"] = result };
         }
 
         private static void AddNodeCarLane(
@@ -274,7 +214,7 @@ namespace SkylensAtlas.Export
                 {
                     var entity = entry.m_SubLane;
                     if (!_entities.HasComponent<NodeLane>(entity) || !_entities.HasComponent<Lane>(entity) ||
-                        !TryCarLane(entity, out var car)) continue;
+                        !_traffic.TryJunctionLane(entity, out var car)) continue;
                     if ((car.m_Flags & CarLaneFlags.SideConnection) != 0) continue;
                     var laneComp = _entities.GetComponentData<Lane>(entity);
                     AddNodeCarLane(new NodeCarLane(laneComp, car), node.Index, incomingIds, outgoingIds, lanes, observed);
@@ -490,39 +430,6 @@ namespace SkylensAtlas.Export
             return (nodeLayers & fromLayers & toLayers) == 0;
         }
 
-        private bool TryRoadDirections(Entity road, out bool forward, out bool backward)
-        {
-            forward = backward = false;
-            if (!_entities.HasBuffer<SubLane>(road)) return false;
-            foreach (var entry in _entities.GetBuffer<SubLane>(road, true))
-            {
-                var lane = entry.m_SubLane;
-                if (!_entities.HasComponent<EdgeLane>(lane) || _entities.HasComponent<NodeLane>(lane) ||
-                    !TryCarLane(lane, out var car) || (car.m_Flags & CarLaneFlags.Forbidden) != 0) continue;
-                var delta = _entities.GetComponentData<EdgeLane>(lane).m_EdgeDelta;
-                if (Math.Min(delta.x, delta.y) > .5f || Math.Max(delta.x, delta.y) <= .5f) continue;
-                bool twoWay = (car.m_Flags & CarLaneFlags.Twoway) != 0;
-                forward |= twoWay || delta.y > delta.x;
-                backward |= twoWay || delta.x > delta.y;
-            }
-            return forward || backward;
-        }
-
-        private bool TryCarLane(Entity lane, out CarLane car)
-        {
-            car = default;
-            if (!IsCurrent(lane) || _entities.HasComponent<MasterLane>(lane) ||
-                _entities.HasComponent<SecondaryLane>(lane) || !_entities.HasComponent<CarLane>(lane) ||
-                !_entities.HasComponent<PrefabRef>(lane)) return false;
-            car = _entities.GetComponentData<CarLane>(lane);
-            if ((car.m_Flags & (CarLaneFlags.PublicOnly | CarLaneFlags.Runway)) != 0) return false;
-            var prefab = _entities.GetComponentData<PrefabRef>(lane).m_Prefab;
-            if (prefab == Entity.Null || !_entities.Exists(prefab) || !_entities.HasComponent<CarLaneData>(prefab)) return false;
-            var laneData = _entities.GetComponentData<CarLaneData>(prefab);
-            return (laneData.m_RoadTypes & RoadTypes.Car) != 0 &&
-                (laneData.m_RestrictedCarTypes & CarTypes.PersonalCar) == 0;
-        }
-
         private bool IsCurrent(Entity entity) => _entities.Exists(entity) &&
             !_entities.HasComponent<Deleted>(entity) && !_entities.HasComponent<Game.Tools.Temp>(entity);
 
@@ -538,16 +445,6 @@ namespace SkylensAtlas.Export
             if (!IsPoint(lon, lat)) return false;
             point = (Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero));
             _points.Add(node, point);
-            return true;
-        }
-
-        private static bool TryPoint(JToken value, out (double, double) point)
-        {
-            point = default;
-            if (!(value is JArray coordinates) || coordinates.Count < 2) return false;
-            double lon = (double)coordinates[0], lat = (double)coordinates[1];
-            if (!IsPoint(lon, lat)) return false;
-            point = (Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero));
             return true;
         }
 

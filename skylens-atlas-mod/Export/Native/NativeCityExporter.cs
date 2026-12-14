@@ -13,7 +13,6 @@ namespace SkylensAtlas.Export.Native
     {
         private static readonly string[] RequiredGeoJsonFiles =
         {
-            "Zoning_Boundary.json",
             "Area_Boundary.json",
             "Building_Boundary.json",
             "POI_Location.json",
@@ -22,7 +21,7 @@ namespace SkylensAtlas.Export.Native
             "Network_Boundary.json"
         };
 
-        internal static void Export(World world, string outputDirectory)
+        internal static RoadTrafficExport Export(World world, string outputDirectory, bool precise, out SnapshotCapture capture)
         {
             if (world == null)
                 throw new ArgumentNullException(nameof(world));
@@ -38,7 +37,7 @@ namespace SkylensAtlas.Export.Native
             // 1. Export rasters (Depth.tif required, Elevation.tif best-effort for 3D terrain).
             var sw = Stopwatch.StartNew();
             var depthPath = Path.Combine(geoTiffDir, "Depth.tif");
-            NativeRasterExporter.ExportDepth(world, depthPath);
+            NativeRasterExporter.ExportDepth(world, depthPath, precise);
             var depthMs = sw.ElapsedMilliseconds;
 
             sw.Restart();
@@ -46,11 +45,12 @@ namespace SkylensAtlas.Export.Native
             var elevationExported = false;
             try
             {
-                NativeRasterExporter.ExportElevation(world, elevationPath);
+                NativeRasterExporter.ExportElevation(world, elevationPath, precise);
                 elevationExported = true;
             }
             catch (Exception ex)
             {
+                if (File.Exists(elevationPath)) File.Delete(elevationPath);
                 Mod.Log.Warn("SKYLENS Atlas could not export optional Elevation.tif: " + ex.Message);
             }
             var elevationMs = sw.ElapsedMilliseconds;
@@ -60,9 +60,10 @@ namespace SkylensAtlas.Export.Native
             var shared = NativeSharedData.Collect(world);
             var sharedMs = sw.ElapsedMilliseconds;
 
-            // 3. Export all 7 vector layers in streaming UTF-8 GeoJSON.
+            capture = shared.Capture;
+            // 3. Copy zoning cells for deferred writing. All ECS access ends on this thread.
             sw.Restart();
-            var zoningCount = NativeZoningExporter.Export(shared, Path.Combine(geoJsonDir, "Zoning_Boundary.json"));
+            var zoningCount = NativeZoningExporter.Capture(shared, Path.Combine(geoJsonDir, "Zoning_Boundary.json"));
             var zoningMs = sw.ElapsedMilliseconds;
 
             sw.Restart();
@@ -82,13 +83,16 @@ namespace SkylensAtlas.Export.Native
             var routeMs = sw.ElapsedMilliseconds;
 
             sw.Restart();
+            var traffic = new RoadTrafficExport(world);
             NativeNetworkExporter.Export(
-                shared,
+                shared, traffic,
                 Path.Combine(geoJsonDir, "Network_Centerline.json"),
                 Path.Combine(geoJsonDir, "Network_Boundary.json"),
                 out var netCenterlineCount,
                 out var netBoundaryCount);
             var networkMs = sw.ElapsedMilliseconds;
+
+            traffic.FeatureCount = netCenterlineCount;
 
             // 4. Verify all required outputs exist on disk.
             if (!File.Exists(depthPath))
@@ -107,9 +111,10 @@ namespace SkylensAtlas.Export.Native
                 $"SKYLENS Atlas native export finished in {totalSw.ElapsedMilliseconds} ms " +
                 $"(Depth={depthMs}ms, Elevation={(elevationExported ? elevationMs + "ms" : "skipped")}, " +
                 $"Shared={sharedMs}ms [themes={shared.Themes.Count}, zones={shared.ZoningTypes.Count}, bldStats={shared.BuildingStats.Count}], " +
-                $"Zoning={zoningCount}/{zoningMs}ms, Area={areaCount}/{areaMs}ms, " +
+                $"ZoningCapture={zoningCount}/{zoningMs}ms, Area={areaCount}/{areaMs}ms, " +
                 $"Building={buildingCount}/{buildingMs}ms, POI={poiCount}/{poiMs}ms, " +
                 $"Route={routeCount}/{routeMs}ms, Network={netCenterlineCount}+{netBoundaryCount}/{networkMs}ms).");
+            return traffic;
         }
     }
 }

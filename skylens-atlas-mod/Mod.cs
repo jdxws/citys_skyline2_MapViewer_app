@@ -7,6 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Colossal.IO.AssetDatabase;
 using Colossal.Logging;
+using Colossal.PSI.Common;
+using Game.PSI;
+using Game.UI.Localization;
 using Game;
 using Game.Modding;
 using Game.SceneFlow;
@@ -32,9 +35,12 @@ namespace SkylensAtlas
         private bool _exportRequested;
         private DateTime _exportDueUtc;
         private int _cityGeneration;
-        private int _jobSequence;
-        private int _activeJob;
         private Task _housekeeping;
+        private Task<SnapshotResult> _preparation;
+        private SnapshotCapture _capture;
+        private int _shownProgress = -1;
+        private const string NotificationId = "SkylensAtlas.Export";
+        private bool _notifying;
         private CancellationTokenSource _jobCancellation;
         internal const string WindowsAppDownloadUrl = "https://github.com/jdxws/citys_skyline2_MapViewer_app/releases";
         internal const string AndroidAppDownloadUrl = "https://github.com/jdxws/citys_skyline2_MapViewer_app/releases";
@@ -201,6 +207,9 @@ namespace SkylensAtlas
         public void OnDispose()
         {
             _disposed = true;
+            CloseProgress(ProgressState.Cancelled);
+            _preparation = null;
+            _capture = null;
             _cityGeneration++;
             _jobCancellation?.Cancel();
             _exportRequested = false;
@@ -235,7 +244,7 @@ namespace SkylensAtlas
             // Let the Options screen render the loading state before the
             // synchronous game-thread export begins.
             _exportDueUtc = DateTime.UtcNow.AddMilliseconds(250);
-            SetState("queued", "Starting map export...");
+            ShowProgress(0);
         }
 
         internal void Tick(bool playable, World world)
@@ -245,7 +254,9 @@ namespace SkylensAtlas
             {
                 _cityGeneration++;
                 _jobCancellation?.Cancel();
-                _activeJob = 0;
+                _capture = null;
+                _preparation = null;
+                CloseProgress(ProgressState.Cancelled);
                 _exporting = false;
                 _currentUrl = null;
                 _currentSnapshot = null;
@@ -261,11 +272,64 @@ namespace SkylensAtlas
                 _exportRequested = false;
                 return;
             }
+            if (_preparation != null)
+            {
+                if (!_preparation.IsCompleted)
+                {
+                    ShowProgress(_capture.Progress);
+                    return;
+                }
+                // Finish on the game thread even if Unity supplied no synchronization context.
+                var task = _preparation;
+                _preparation = null;
+                _capture = null;
+                FinishSnapshot(task.Status == TaskStatus.RanToCompletion ? task.Result : null,
+                    task.IsFaulted ? task.Exception.GetBaseException() :
+                    task.IsCanceled ? new OperationCanceledException() : null);
+            }
             if (_exportRequested && DateTime.UtcNow >= _exportDueUtc)
             {
                 _exportRequested = false;
                 ExportCurrentCity(world);
             }
+        }
+
+        private void ShowProgress(int percent)
+        {
+            if (percent == _shownProgress) return;
+            _shownProgress = percent;
+            var locale = GameManager.instance?.localizationManager?.activeLocaleId ?? "";
+            var zh = locale.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            var ko = locale.StartsWith("ko", StringComparison.OrdinalIgnoreCase);
+            var stage = percent < 45 ? (zh ? "读取城市与路网" : ko ? "도시와 도로 읽는 중" : "Reading city and roads")
+                : percent < 75 ? (zh ? "生成用地分区" : ko ? "용도지역 생성 중" : "Generating zoning")
+                : percent < 90 ? (zh ? "写入并校验文件" : ko ? "파일 저장 및 확인 중" : "Writing and checking files")
+                : percent < 94 ? (zh ? "生成水域" : ko ? "수역 생성 중" : "Generating water mask")
+                : (zh ? "整理快照" : ko ? "스냅샷 마무리 중" : "Finishing snapshot");
+            var message = percent + "%  " + stage;
+            SetState(percent == 0 ? "queued" : percent < 45 ? "exporting" : "preparing", message);
+            try
+            {
+                NotificationSystem.Push(NotificationId, title: LocalizedString.Value("SKYLENS Atlas"),
+                    text: LocalizedString.Value(message), progressState: ProgressState.Progressing, progress: percent);
+                _notifying = true;
+            }
+            catch (Exception ex) { if (percent == 0) Log.Warn("Export notification unavailable: " + ex.Message); }
+        }
+
+        private void CloseProgress(ProgressState state)
+        {
+            _shownProgress = -1;
+            if (!_notifying) return;
+            _notifying = false;
+            try
+            {
+                var done = state == ProgressState.Complete;
+                NotificationSystem.Pop(NotificationId, delay: done ? 2f : 0f,
+                    text: LocalizedString.Value(done ? "100%" : Message),
+                    progressState: state, progress: done ? 100 : 0);
+            }
+            catch (Exception ex) { Log.Warn("Export notification could not close: " + ex.Message); }
         }
 
         private void SetState(string phase, string message)
@@ -294,10 +358,9 @@ namespace SkylensAtlas
             // The settings callback runs on the game thread. Native ECS export reads
             // live ECS data here, so do not send it to Task.Run.
             _exporting = true;
-            var job = _activeJob = ++_jobSequence;
             _jobCancellation = new CancellationTokenSource();
             var cancellation = _jobCancellation.Token;
-            SetState("exporting", "Exporting the current city...");
+            ShowProgress(1);
             var generation = _cityGeneration;
             string path = null;
             try
@@ -307,53 +370,40 @@ namespace SkylensAtlas
                 Directory.CreateDirectory(snapshotsDirectory);
                 path = Path.Combine(root, "staging", Guid.NewGuid().ToString("N"));
                 Log.Info("SKYLENS Atlas export started; staging: " + path);
-                NativeCityExporter.Export(world, path);
+                var traffic = NativeCityExporter.Export(world, path, _setting?.PreciseTerrain == true, out var capture);
                 Log.Info("SKYLENS Atlas native export finished; capturing extra snapshot data...");
-                ExtraSnapshotData.Capture(path, world);
+                ExtraSnapshotData.Capture(path, world, traffic);
                 if (_disposed || generation != _cityGeneration)
                 {
                     _exporting = false;
+                    CloseProgress(ProgressState.Cancelled);
                     DeleteStaging(path);
                     return;
                 }
-                SetState("preparing", "Preparing and checking map data...");
-                var context = SynchronizationContext.Current;
-                if (context == null)
-                {
-                    SnapshotResult result = null;
-                    Exception error = null;
-                    try
-                    {
-                        _housekeeping?.Wait();
-                        result = SnapshotBuilder.Prepare(path, snapshotsDirectory, null, cancellation);
-                    }
-                    catch (Exception ex) { error = ex; }
-                    finally { DeleteStaging(path); }
-                    FinishSnapshot(result, error, generation, job);
-                    return;
-                }
+                capture.Progress = 45;
+                _capture = capture;
+                ShowProgress(45);
                 var stagingPath = path;
-                Task.Run(() =>
+                var cleanup = _housekeeping;
+                _preparation = Task.Run(() =>
                 {
                     try
                     {
-                        _housekeeping?.Wait();
-                        return SnapshotBuilder.Prepare(stagingPath, snapshotsDirectory, null, cancellation);
+                        cleanup?.Wait(cancellation);
+                        return SnapshotBuilder.Prepare(stagingPath, snapshotsDirectory, capture, cancellation);
                     }
                     finally { DeleteStaging(stagingPath); }
-                }).ContinueWith(task => context.Post(_ =>
-                    FinishSnapshot(task.Status == TaskStatus.RanToCompletion ? task.Result : null,
-                        task.IsFaulted ? task.Exception.GetBaseException() :
-                        task.IsCanceled ? new OperationCanceledException("Snapshot preparation was cancelled.") : null,
-                        generation, job), null));
+                });
+                // A city switch can detach the task before its result is polled.
+                _ = _preparation.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
             }
             catch (Exception ex)
             {
                 _exporting = false;
-                _activeJob = 0;
                 _jobCancellation?.Cancel();
                 if (path != null) DeleteStaging(path);
                 SetState("error", "Export failed: " + ex.Message);
+                CloseProgress(ProgressState.Failed);
                 Log.Error(ex.ToString());
             }
         }
@@ -364,15 +414,16 @@ namespace SkylensAtlas
             catch (Exception ex) { Log.Warn("Could not remove staging folder: " + ex.Message); }
         }
 
-        private void FinishSnapshot(SnapshotResult snapshot, Exception error, int generation, int job)
+        private void FinishSnapshot(SnapshotResult snapshot, Exception error)
         {
-            if (_disposed || generation != _cityGeneration || job != _activeJob || !_wasPlayable) return;
+            if (_disposed || !_wasPlayable) return;
             _exporting = false;
-            _activeJob = 0;
+            _jobCancellation?.Dispose();
             _jobCancellation = null;
             if (error != null)
             {
                 SetState("error", "Snapshot failed: " + error.Message);
+                CloseProgress(ProgressState.Failed);
                 Log.Error(error.ToString());
                 return;
             }
@@ -386,6 +437,7 @@ namespace SkylensAtlas
                 _currentSnapshotPath = normalizedPath;
                 SetState("ready", "Map ready: " + _currentSnapshot +
                     (snapshot.Warnings > 0 ? " (" + snapshot.Warnings + " optional output warnings)" : ""));
+                CloseProgress(ProgressState.Complete);
                 Log.Info("SKYLENS Atlas snapshot ready: " + normalizedPath);
                 OpenBrowser();
             }
@@ -394,6 +446,7 @@ namespace SkylensAtlas
                 SetState("error", _currentUrl == null ?
                     "Snapshot ready, but the map server could not start: " + ex.Message :
                     "Browser did not open. Use Reopen map or open: " + _currentUrl);
+                CloseProgress(ProgressState.Failed);
                 Log.Error("SKYLENS Atlas browser/server failed (" + ex.GetType().Name + ").");
             }
         }

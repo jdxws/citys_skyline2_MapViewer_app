@@ -18,7 +18,7 @@ namespace SkylensAtlas.Export
 {
     internal static class ExtraSnapshotData
     {
-        internal static void Capture(string staging, World world)
+        internal static void Capture(string staging, World world, RoadTrafficExport traffic)
         {
             if (!File.Exists(Path.Combine(staging, "GeoTIFF", "Elevation.tif")))
                 Mod.Log.Warn("Optional Elevation.tif was not produced.");
@@ -26,18 +26,9 @@ namespace SkylensAtlas.Export
                 () => new BuildingHeightExport(world).Collect());
             CaptureFile(staging, "Economy", "DistrictEconomy.json", () => ReadEconomy(world));
             CaptureFile(staging, "Economy", CityStatisticsExport.FileName, () => CityStatisticsExport.Capture(world));
-            try
-            {
-                var (centerlines, featureCount) = RoadTurnExport.ReadRoadCenterlines(staging);
-                CaptureFile(staging, "GeoJSON", "Road_Turns.json",
-                    () => new RoadTurnExport(world).Collect(centerlines, featureCount));
-                CaptureFile(staging, "GeoJSON", "Road_Traffic.json",
-                    () => new RoadTrafficExport(world).Collect(centerlines, featureCount));
-            }
-            catch (Exception ex)
-            {
-                Mod.Log.Warn("Could not read Network_Centerline.json for road turns/traffic: " + ex.GetBaseException().Message);
-            }
+            CaptureFile(staging, "GeoJSON", "Road_Turns.json",
+                () => new RoadTurnExport(world, traffic).Collect());
+            CaptureFile(staging, "GeoJSON", "Road_Traffic.json", traffic.Collect);
         }
 
         private static void CaptureFile(string root, string directory, string name, Func<JObject> capture)
@@ -127,7 +118,8 @@ namespace SkylensAtlas.Export
                     points.Add(new JObject
                     {
                         ["type"] = "Feature",
-                        ["geometry"] = new JObject { ["type"] = "Point", ["coordinates"] = new JArray(lon, lat) },
+                        ["geometry"] = new JObject { ["type"] = "Point", ["coordinates"] = new JArray(
+                            Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero)) },
                         ["properties"] = new JObject
                         {
                             ["entity_index"] = entity.Index,

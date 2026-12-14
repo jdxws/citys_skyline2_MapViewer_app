@@ -35,6 +35,9 @@ namespace SkylensAtlas
         [SettingsUISection(Section, ExportGroup)]
         public bool ReopenButton { set { _mod.ReopenMap(); } }
 
+        [SettingsUISection(Section, ExportGroup)]
+        public bool PreciseTerrain { get; set; }
+
         [SettingsUIDirectoryPicker]
         [SettingsUISection(Section, ExportGroup)]
         public string ExportDirectory
@@ -79,6 +82,7 @@ namespace SkylensAtlas
         public override void SetDefaults()
         {
             _exportDirectory = Mod.GetDefaultSnapshotsDirectory();
+            PreciseTerrain = false;
             _status = "Ready";
             _busy = false;
         }
@@ -116,6 +120,8 @@ namespace SkylensAtlas
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenDataFolderButton)), "在资源管理器中直接打开当前配置的导出目录（如有刚导出的快照会自动选中），方便拖入桌面版或打包传到手机。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "恢复默认导出路径" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "将导出目录重置回默认的 ModsData\\SkylensAtlas\\snapshots。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "高精度地形和水深" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "使用 Float32 保存海拔与水深的小数部分，改善等高线和浅水岸线。栅格文件大小约为默认模式的两倍。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "当前状态" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "下载 Windows 桌面版 App" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "打开 GitHub Releases 页面下载 SKYLENS Atlas Windows 离线客户端，退出游戏也能浏览地图。" },
@@ -142,6 +148,8 @@ namespace SkylensAtlas
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenDataFolderButton)), "在檔案總管中開啟目前的匯出資料夾，方便匯入桌面版或傳至手機。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "恢復預設匯出路徑" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "將匯出目錄重設為預設的 ModsData\\SkylensAtlas\\snapshots。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "高精度地形與水深" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "以 Float32 保留海拔與水深的小數部分，改善等高線及淺水岸線。柵格檔案大小約為預設模式的兩倍。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "狀態" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "下載 Windows 桌面版 App" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "開啟 GitHub Releases 頁面下載 SKYLENS Atlas Windows 離線用戶端。" },
@@ -168,6 +176,8 @@ namespace SkylensAtlas
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenDataFolderButton)), "탐색기에서 현재 설정된 내보내기 폴더를 엽니다." },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "기본 경로로 초기화" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "내보내기 폴더를 기본 ModsData\\SkylensAtlas\\snapshots 경로로 되돌립니다." },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "고정밀 지형 및 수심" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "Float32로 고도 및 수심의 소수점을 보존합니다. 래스터 파일 크기가 약 두 배가 됩니다." },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "상태" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Windows 앱 다운로드" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "GitHub Releases에서 SKYLENS Atlas Windows 오프라인 뷰어를 다운로드합니다." },
@@ -192,6 +202,8 @@ namespace SkylensAtlas
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenDataFolderButton)), "Open the configured snapshot export folder in Explorer (selecting the latest snapshot when available)." },
                 { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "Reset export path" },
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "Reset the export directory back to the default ModsData\\SkylensAtlas\\snapshots folder." },
+                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "High-precision terrain and water depth" },
+                { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "Keep fractional elevations and shallow water using Float32. Raster files will be about twice the default size." },
                 { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "Status" },
                 { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Download Windows App" },
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Open GitHub Releases to download the SKYLENS Atlas offline viewer for Windows." },

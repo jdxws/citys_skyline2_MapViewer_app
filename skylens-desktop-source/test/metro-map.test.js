@@ -2,9 +2,11 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-let metro
+let metro, productionLayout
 test.before(async () => {
   metro = await import('../scripts/generate-metro-map.mjs')
+  const { restarts, iterations } = metro.CONFIG
+  productionLayout = { restarts, iterations }
   metro.CONFIG.restarts = 2 // 测试里把退火调小，几秒内跑完
   metro.CONFIG.iterations = 40000
 })
@@ -158,10 +160,16 @@ test('生成 SVG：包含站名和图例，没有 NaN，水体用奇偶规则', 
 })
 
 test('真实快照（可选）：设置 SKYLENS_SNAPSHOT 指向快照目录时运行完整流程', { skip: !process.env.SKYLENS_SNAPSHOT && '未设置 SKYLENS_SNAPSHOT' }, async () => {
-  metro.CONFIG.restarts = 1
-  metro.CONFIG.iterations = 60000
-  const result = await metro.buildMap(process.env.SKYLENS_SNAPSHOT, { seed: 1 })
-  assert.equal(result.report.nonOctilinearChords, 0)
-  assert.equal(result.report.lineCrossings, 0)
-  assert.ok(result.network.lines.every(line => line.consistent), '有线路的站数和导出的 Stop 数对不上')
+  // Real networks need the same search budget as the exported diagram.
+  // The reduced budget above is only for small synthetic fixtures.
+  const { restarts, iterations } = metro.CONFIG
+  try {
+    Object.assign(metro.CONFIG, productionLayout)
+    const result = await metro.buildMap(process.env.SKYLENS_SNAPSHOT, { seed: 1 })
+    assert.equal(result.report.nonOctilinearChords, 0)
+    assert.equal(result.report.lineCrossings, 0)
+    assert.ok(result.network.lines.every(line => line.consistent), '有线路的站数和导出的 Stop 数对不上')
+  } finally {
+    Object.assign(metro.CONFIG, { restarts, iterations })
+  }
 })

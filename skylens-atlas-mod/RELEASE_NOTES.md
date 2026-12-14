@@ -1,5 +1,19 @@
 # SKYLENS Atlas Release Notes
 
+## 0.2.2
+
+- Follow snapshot progress in game. The initial city capture still runs on the game thread. The exporter writes zoning geometry in the background, records bounds and counts while streaming GeoJSON, and hashes files as it copies them.
+- Read zoning totals directly from the manifest. All zoning polygons are retained. Older snapshots continue to use the viewer's existing calculation.
+- Switch on high-precision terrain in the mod settings to preserve fractional elevation and water depth (Float32). The default remains Int16. High precision doubles the uncompressed size of the two rasters without duplicating them and keeps the same grid resolution.
+- Turn on Traffic to see the slower direction on the overview and both directions at zoom 14 or above. The viewer reuses the snapshot's road speed ratios, with grey for missing data. PNG exports can include traffic and now retain direction arrows.
+
+## 0.2.1
+
+- Route cars using eligible lanes and match turns and traffic to exported roads by entity. Roundabout connections retain rules at the other end. Immediate reversals at ring entries require circulating first.
+- Match 3D buildings by snapshot-local entity index. Older snapshots still use spatial matching. Fix elevated path visibility in 3D exports.
+- Sum tenant income with 64-bit arithmetic. District `ProfitTotal` supplies totals and per-resident values. The original `Profit` field remains a per-company average.
+- Store export time in the manifest only, keeping GeoTIFFs deterministic. Road entity lookups stay in memory. Height points use the same nine decimal places as footprints.
+
 ## 0.2.0
 
 - **Standalone Native Exporter (Zero Carto Dependency)**: Removed the runtime dependency on Carto (`87428`). SKYLENS Atlas now ships its own pure-managed C# ECS exporter (`Export/Native/`) covering WGS84 / UTM 31N projection, streaming UTF-8 GeoJSON, uncompressed `Int16` GeoTIFF (`Depth.tif`, `Elevation.tif`), and all 7 vector layers (`Zoning_Boundary`, `Area_Boundary`, `Building_Boundary`, `POI_Location`, `Route_Centerline`, `Network_Centerline`, `Network_Boundary`).

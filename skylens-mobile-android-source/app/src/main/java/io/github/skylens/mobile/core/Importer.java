@@ -1,5 +1,8 @@
 package io.github.skylens.mobile.core;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -213,7 +216,7 @@ public final class Importer {
         String id = datasetId(manifest);
         if (id == null) throw new ImportException("manifest.json 中没有有效的快照 ID（datasetId）");
         MapEntry entry = new MapEntry(id, name, source, System.currentTimeMillis(), Files.size(stage),
-                featureCount(manifest, "Building_Boundary.json"), featureCount(manifest, "Network_Centerline.json"),
+                featureCount(manifest, "Building_Boundary.json"), roadCount(manifest),
                 featureCount(manifest, "POI_Location.json"), featureCount(manifest, "Route_Centerline.json"));
         MapEntry previous = library.get(id);
         if (previous != null) entry = entry.withName(previous.name); // 重新导入时保留用户改过的名字
@@ -224,6 +227,26 @@ public final class Importer {
     static String datasetId(String manifestText) {
         Matcher m = DATASET_ID.matcher(manifestText);
         return m.find() ? m.group(1) : null;
+    }
+
+    static int roadCount(String manifestText) {
+        try {
+            JSONObject objects = new JSONObject(manifestText).getJSONObject("files")
+                    .getJSONObject("Network_Centerline.json").getJSONObject("objects");
+            long count = 0;
+            for (java.util.Iterator<String> keys = objects.keys(); keys.hasNext();) {
+                String kind = keys.next();
+                for (String part : kind.split(",")) {
+                    if (part.trim().equals("Road")) {
+                        count += Math.max(0, objects.optInt(kind, 0));
+                        break;
+                    }
+                }
+            }
+            return count <= Integer.MAX_VALUE ? (int) count : -1;
+        } catch (JSONException missingBreakdown) {
+            return featureCount(manifestText, "Network_Centerline.json");
+        }
     }
 
     static int featureCount(String manifestText, String file) {

@@ -1,4 +1,4 @@
-export const GROUPS = ['terrain', 'water', 'parks', 'buildings', 'roads', 'tracks', 'paths', 'waterways', 'districts', 'pois', 'stops', 'labels']
+export const GROUPS = ['terrain', 'water', 'parks', 'buildings', 'roads', 'traffic', 'tracks', 'paths', 'waterways', 'districts', 'pois', 'stops', 'labels']
 export const routeKey = p => `${p.Transport ?? ''}|${p.Route ?? ''}|${p.Name ?? ''}`
 export const isSubway = feature => feature.properties?.Transport === 'Subway' && feature.geometry?.type === 'LineString'
 
@@ -10,6 +10,7 @@ export function validateSize(value, max = 8192) {
 
 export function layerGroup(layer) {
   const id = layer.id
+  if (id.startsWith('skylens-traffic-')) return 'traffic'
   if (id === 'skylens-topography') return 'terrain'
   if (/^(selected-|hover-|directions-|routing-|navigation-|route-highlight)/.test(id) || /-(hover|pressed)$/.test(id)) return null
   if (id.startsWith('transport-')) return id.endsWith('-route') ? 'routes' : 'stops'

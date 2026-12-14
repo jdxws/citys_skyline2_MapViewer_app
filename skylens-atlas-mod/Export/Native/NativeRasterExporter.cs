@@ -11,7 +11,7 @@ namespace SkylensAtlas.Export.Native
     /// </summary>
     internal static class NativeRasterExporter
     {
-        internal static void ExportDepth(World world, string filePath)
+        internal static void ExportDepth(World world, string filePath, bool precise = false)
         {
             var waterSystem = world?.GetExistingSystemManaged<WaterSystem>()
                 ?? throw new InvalidOperationException("WaterSystem is unavailable.");
@@ -26,6 +26,19 @@ namespace SkylensAtlas.Export.Native
             var scaleX = Math.Abs(Math.Round(1.0 / data.scale.x, 4, MidpointRounding.AwayFromZero));
             var scaleY = Math.Abs(Math.Round(1.0 / data.scale.z, 4, MidpointRounding.AwayFromZero));
             var depths = data.depths;
+            if (precise)
+            {
+                GeoTiffWriter.WriteFloat32Utm31N(filePath, width, height, scaleX, scaleY, (row, values) =>
+                {
+                    int offset = (height - 1 - row) * width;
+                    for (int x = 0; x < width; x++)
+                    {
+                        var d = depths[offset + x].m_Depth;
+                        values[x] = d > 0f && !float.IsInfinity(d) ? d : GeoTiffWriter.NoDataInt16;
+                    }
+                });
+                return;
+            }
 
             GeoTiffWriter.WriteInt16Utm31N(filePath, width, height, scaleX, scaleY, (topRow, rowOut) =>
             {
@@ -52,7 +65,7 @@ namespace SkylensAtlas.Export.Native
             });
         }
 
-        internal static void ExportElevation(World world, string filePath)
+        internal static void ExportElevation(World world, string filePath, bool precise = false)
         {
             var terrainSystem = world?.GetExistingSystemManaged<TerrainSystem>()
                 ?? throw new InvalidOperationException("TerrainSystem is unavailable.");
@@ -69,6 +82,16 @@ namespace SkylensAtlas.Export.Native
             var scaleX = Math.Abs(Math.Round(1.0 / data.scale.x, 4, MidpointRounding.AwayFromZero));
             var scaleY = Math.Abs(Math.Round(1.0 / data.scale.z, 4, MidpointRounding.AwayFromZero));
             var heights = data.heights;
+            if (precise)
+            {
+                GeoTiffWriter.WriteFloat32Utm31N(filePath, width, height, scaleX, scaleY, (row, values) =>
+                {
+                    int offset = (height - 1 - row) * width;
+                    for (int x = 0; x < width; x++)
+                        values[x] = (float)(minElevation + heights[offset + x] * (double)span / 65535.0);
+                });
+                return;
+            }
 
             GeoTiffWriter.WriteInt16Utm31N(filePath, width, height, scaleX, scaleY, (topRow, rowOut) =>
             {

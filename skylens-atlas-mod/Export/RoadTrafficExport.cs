@@ -7,7 +7,6 @@ using Game.Net;
 using Game.Simulation;
 using Newtonsoft.Json.Linq;
 using SkylensAtlas.Export.Native;
-using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using CarLaneData = Game.Prefabs.CarLaneData;
@@ -23,8 +22,14 @@ namespace SkylensAtlas.Export
         private const float MinObservedDuration = 0.05f;
         private readonly World _world;
         private readonly EntityManager _entities;
-        private readonly NativeProjection _projection;
-        private readonly Dictionary<Entity, (double lon, double lat)> _points = new();
+        private readonly float _normalizedTime;
+        private readonly float4 _timeFactors;
+
+        // Per-export only. Feature numbers are the actual GeoJSON array positions, never ECS IDs.
+        internal readonly Dictionary<Entity, (int feature, double? forward, double? backward)> Roads = new();
+        internal readonly List<(Entity node, Entity road, double lon, double lat)> RingContacts = new();
+        internal readonly HashSet<Entity> WrittenRings = new();
+        internal int FeatureCount;
 
         private struct DirAccum
         {
@@ -39,72 +44,72 @@ namespace SkylensAtlas.Export
         {
             _world = world;
             _entities = world.EntityManager;
-            _projection = NativeProjection.Default;
+            _normalizedTime = ReadNormalizedTime();
+            _timeFactors = ComputeTimeFactors(_normalizedTime);
         }
 
-        internal JObject Collect(
-            Dictionary<((double, double), (double, double)), (int index, string direction)> centerlines,
-            int featureCount)
+        // The native centerline is always emitted from Edge.m_Start towards Edge.m_End.
+        // Null means no reliable edge-lane information. None means explicitly restricted.
+        internal NativeNetworkDirection? ReadAccess(Entity road, out double? forward, out double? backward)
         {
-
-            float normalizedTime = ReadNormalizedTime();
-            float4 timeFactors = ComputeTimeFactors(normalizedTime);
-
-            var matched = new Dictionary<int, (double? fwd, double? bwd)>();
-            var usedFeatures = new HashSet<int>();
-            var ambiguousFeatures = new HashSet<int>();
-            int congestedDirs = 0;
-            int freeFlowDirs = 0;
-
-            using (var query = _entities.CreateEntityQuery(new EntityQueryDesc
+            forward = backward = null;
+            if (!_entities.HasComponent<Road>(road) || !_entities.HasBuffer<SubLane>(road)) return null;
+            DirAccum fwd = default, bwd = default;
+            bool known = false;
+            foreach (var entry in _entities.GetBuffer<SubLane>(road, true))
             {
-                All = new[] { ComponentType.ReadOnly<Road>(), ComponentType.ReadOnly<Edge>() },
-                None = new[] { ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Game.Tools.Temp>() }
-            }))
-            using (var entities = query.ToEntityArray(Allocator.Temp))
-            {
-                foreach (var entity in entities)
-                {
-                    var edge = _entities.GetComponentData<Edge>(entity);
-                    if (edge.m_Start == edge.m_End || !TryNodePoint(edge.m_Start, out var start) ||
-                        !TryNodePoint(edge.m_End, out var end) || start == end) continue;
-
-                    var reversed = !centerlines.TryGetValue((start, end), out var match);
-                    if (reversed && !centerlines.TryGetValue((end, start), out match)) continue;
-                    if (match.index < 0) continue;
-                    if (!usedFeatures.Add(match.index))
-                    {
-                        ambiguousFeatures.Add(match.index);
-                        matched.Remove(match.index);
-                        continue;
-                    }
-                    if (ambiguousFeatures.Contains(match.index)) continue;
-
-                    if (!TryCollectRoadFlow(entity, reversed, timeFactors, out var fwd, out var bwd)) continue;
-                    matched[match.index] = (fwd, bwd);
-                    CountDir(fwd, ref congestedDirs, ref freeFlowDirs);
-                    CountDir(bwd, ref congestedDirs, ref freeFlowDirs);
-                }
+                var lane = entry.m_SubLane;
+                if (!_entities.HasComponent<EdgeLane>(lane) || _entities.HasComponent<NodeLane>(lane) ||
+                    !IsCurrent(lane) || _entities.HasComponent<MasterLane>(lane) ||
+                    _entities.HasComponent<SecondaryLane>(lane) || !_entities.HasComponent<CarLane>(lane)) continue;
+                var delta = _entities.GetComponentData<EdgeLane>(lane).m_EdgeDelta;
+                if (Math.Min(delta.x, delta.y) > .5f || Math.Max(delta.x, delta.y) <= .5f) continue;
+                if (!ReadCarLane(lane, out var car, out var allowed)) continue;
+                known = true;
+                if (!allowed || (car.m_Flags & CarLaneFlags.Forbidden) != 0) continue;
+                bool twoWay = (car.m_Flags & CarLaneFlags.Twoway) != 0;
+                bool hasFlow = _entities.HasComponent<LaneFlow>(lane);
+                LaneFlow flow = hasFlow ? _entities.GetComponentData<LaneFlow>(lane) : default;
+                float4 dur = hasFlow ? math.max(flow.m_Duration, float4.zero) : float4.zero;
+                float4 dist = hasFlow ? math.max(flow.m_Distance, float4.zero) : float4.zero;
+                float offset = math.saturate(1f - car.m_FlowOffset / 256f);
+                if (twoWay || delta.y > delta.x) Accumulate(ref fwd, dur, dist, offset, hasFlow);
+                if (twoWay || delta.x > delta.y) Accumulate(ref bwd, dur, dist, offset, hasFlow);
             }
+            if (!known) return null;
+            if (fwd.Lanes == 0 && bwd.Lanes == 0) return NativeNetworkDirection.None;
 
+            var data = _entities.GetComponentData<Road>(road);
+            var roadDur = math.max(data.m_TrafficFlowDuration0 + data.m_TrafficFlowDuration1, float4.zero);
+            var roadDist = math.max(data.m_TrafficFlowDistance0 + data.m_TrafficFlowDistance1, float4.zero);
+            if (fwd.Lanes > 0) forward = ResolveFlowSpeed(fwd, roadDur, roadDist, _timeFactors);
+            if (bwd.Lanes > 0) backward = ResolveFlowSpeed(bwd, roadDur, roadDist, _timeFactors);
+            return forward.HasValue ? (backward.HasValue ? NativeNetworkDirection.Both : NativeNetworkDirection.Forward)
+                : NativeNetworkDirection.Backward;
+        }
+
+        internal JObject Collect()
+        {
+            int congestedDirs = 0, freeFlowDirs = 0;
             var roadsObj = new JObject();
-            foreach (var pair in matched.OrderBy(item => item.Key))
+            foreach (var road in Roads.Values.OrderBy(r => r.feature))
             {
-                roadsObj[pair.Key.ToString(CultureInfo.InvariantCulture)] = new JArray(
-                    pair.Value.fwd.HasValue ? (JToken)pair.Value.fwd.Value : JValue.CreateNull(),
-                    pair.Value.bwd.HasValue ? (JToken)pair.Value.bwd.Value : JValue.CreateNull());
+                if (!road.forward.HasValue && !road.backward.HasValue) continue;
+                roadsObj[road.feature.ToString(CultureInfo.InvariantCulture)] = new JArray(
+                    road.forward.HasValue ? (JToken)road.forward.Value : JValue.CreateNull(),
+                    road.backward.HasValue ? (JToken)road.backward.Value : JValue.CreateNull());
+                CountDir(road.forward, ref congestedDirs, ref freeFlowDirs);
+                CountDir(road.backward, ref congestedDirs, ref freeFlowDirs);
             }
-
-            Mod.Log.Info($"SKYLENS Atlas road traffic: {matched.Count} matched roads, " +
+            Mod.Log.Info($"SKYLENS Atlas road traffic: {roadsObj.Count} matched roads, " +
                 $"{congestedDirs} slowed directions (<90% flow), {freeFlowDirs} free-flow directions, " +
-                $"time={normalizedTime:0.000}.");
-
+                $"time={_normalizedTime:0.000}.");
             return new JObject
             {
                 ["schemaVersion"] = 1,
                 ["source"] = "cs2:lane-flow",
-                ["networkFeatures"] = featureCount,
-                ["normalizedTime"] = Math.Round(normalizedTime, 4),
+                ["networkFeatures"] = FeatureCount,
+                ["normalizedTime"] = Math.Round(_normalizedTime, 4),
                 ["roads"] = roadsObj
             };
         }
@@ -133,53 +138,6 @@ namespace SkylensAtlas.Export
                 1f - math.abs(t4 - 1f),
                 1f - math.abs(t4 - 2f),
                 1f - math.abs(t4 - 3f)));
-        }
-
-        private bool TryCollectRoadFlow(Entity roadEntity, bool reversed, float4 timeFactors,
-            out double? lineForward, out double? lineBackward)
-        {
-            lineForward = null;
-            lineBackward = null;
-            if (!_entities.HasBuffer<SubLane>(roadEntity)) return false;
-
-            DirAccum fwd = default;
-            DirAccum bwd = default;
-
-            foreach (var entry in _entities.GetBuffer<SubLane>(roadEntity, true))
-            {
-                var lane = entry.m_SubLane;
-                if (!_entities.HasComponent<EdgeLane>(lane) || _entities.HasComponent<NodeLane>(lane) ||
-                    !TryCarLane(lane, out var car) || (car.m_Flags & CarLaneFlags.Forbidden) != 0) continue;
-
-                var delta = _entities.GetComponentData<EdgeLane>(lane).m_EdgeDelta;
-                if (Math.Min(delta.x, delta.y) > .5f || Math.Max(delta.x, delta.y) <= .5f) continue;
-
-                bool twoWay = (car.m_Flags & CarLaneFlags.Twoway) != 0;
-                bool gameForward = twoWay || delta.y > delta.x;
-                bool gameBackward = twoWay || delta.x > delta.y;
-
-                bool toLineFwd = reversed ? gameBackward : gameForward;
-                bool toLineBwd = reversed ? gameForward : gameBackward;
-
-                bool hasFlow = _entities.HasComponent<LaneFlow>(lane);
-                LaneFlow flow = hasFlow ? _entities.GetComponentData<LaneFlow>(lane) : default;
-                float4 dur = hasFlow ? math.max(flow.m_Duration, float4.zero) : float4.zero;
-                float4 dist = hasFlow ? math.max(flow.m_Distance, float4.zero) : float4.zero;
-                float offsetFlow = math.saturate(1f - car.m_FlowOffset / 256f);
-
-                if (toLineFwd) Accumulate(ref fwd, dur, dist, offsetFlow, hasFlow);
-                if (toLineBwd) Accumulate(ref bwd, dur, dist, offsetFlow, hasFlow);
-            }
-
-            if (fwd.Lanes == 0 && bwd.Lanes == 0) return false;
-
-            Road road = _entities.GetComponentData<Road>(roadEntity);
-            float4 roadDur = math.max(road.m_TrafficFlowDuration0 + road.m_TrafficFlowDuration1, float4.zero);
-            float4 roadDist = math.max(road.m_TrafficFlowDistance0 + road.m_TrafficFlowDistance1, float4.zero);
-
-            if (fwd.Lanes > 0) lineForward = ResolveFlowSpeed(fwd, roadDur, roadDist, timeFactors);
-            if (bwd.Lanes > 0) lineBackward = ResolveFlowSpeed(bwd, roadDur, roadDist, timeFactors);
-            return lineForward.HasValue || lineBackward.HasValue;
         }
 
         private static void Accumulate(ref DirAccum acc, float4 dur, float4 dist, float offsetFlow, bool hasFlow)
@@ -222,36 +180,31 @@ namespace SkylensAtlas.Export
             return 1.0;
         }
 
-        private bool TryCarLane(Entity lane, out CarLane car)
+        internal bool TryJunctionLane(Entity lane, out CarLane car)
         {
             car = default;
-            if (!IsCurrent(lane) || _entities.HasComponent<MasterLane>(lane) ||
-                _entities.HasComponent<SecondaryLane>(lane) || !_entities.HasComponent<CarLane>(lane) ||
-                !_entities.HasComponent<PrefabRef>(lane)) return false;
+            return IsCurrent(lane) && !_entities.HasComponent<MasterLane>(lane) &&
+                !_entities.HasComponent<SecondaryLane>(lane) && _entities.HasComponent<CarLane>(lane) &&
+                ReadCarLane(lane, out car, out var allowed) && allowed;
+        }
+
+        private bool ReadCarLane(Entity lane, out CarLane car, out bool allowed)
+        {
             car = _entities.GetComponentData<CarLane>(lane);
-            if ((car.m_Flags & (CarLaneFlags.PublicOnly | CarLaneFlags.Runway)) != 0) return false;
+            allowed = false;
+            if ((car.m_Flags & (CarLaneFlags.PublicOnly | CarLaneFlags.Runway)) != 0)
+                return true;
+            if (!_entities.HasComponent<PrefabRef>(lane)) return false;
             var prefab = _entities.GetComponentData<PrefabRef>(lane).m_Prefab;
             if (prefab == Entity.Null || !_entities.Exists(prefab) || !_entities.HasComponent<CarLaneData>(prefab)) return false;
-            var laneData = _entities.GetComponentData<CarLaneData>(prefab);
-            return (laneData.m_RoadTypes & RoadTypes.Car) != 0 &&
-                (laneData.m_RestrictedCarTypes & CarTypes.PersonalCar) == 0;
+            var data = _entities.GetComponentData<CarLaneData>(prefab);
+            allowed = (data.m_RoadTypes & RoadTypes.Car) != 0 &&
+                (data.m_RestrictedCarTypes & CarTypes.PersonalCar) == 0;
+            return true;
         }
 
         private bool IsCurrent(Entity entity) => _entities.Exists(entity) &&
             !_entities.HasComponent<Deleted>(entity) && !_entities.HasComponent<Game.Tools.Temp>(entity);
 
-        private bool TryNodePoint(Entity node, out (double lon, double lat) point)
-        {
-            if (_points.TryGetValue(node, out point)) return true;
-            if (!_entities.HasComponent<Node>(node)) return false;
-            var position = _entities.GetComponentData<Node>(node).m_Position;
-            var (lon, lat) = _projection.ToWgs84(position.x, position.z);
-            if (!IsPoint(lon, lat)) return false;
-            point = (Math.Round(lon, 9, MidpointRounding.AwayFromZero), Math.Round(lat, 9, MidpointRounding.AwayFromZero));
-            _points.Add(node, point);
-            return true;
-        }
-
-        private static bool IsPoint(double lon, double lat) => Math.Abs(lon) <= 180 && Math.Abs(lat) <= 90;
     }
 }

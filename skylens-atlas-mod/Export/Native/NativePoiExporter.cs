@@ -229,7 +229,7 @@ namespace SkylensAtlas.Export.Native
             CollectUtilityPylonPois(shared, projection, pois);
             AssignDistrictsToUnverifiedPois(shared, pois);
 
-            return GeoJsonStreamWriter.WriteFile(filePath, writer =>
+            return GeoJsonStreamWriter.WriteFile(filePath, shared.Capture, writer =>
             {
                 for (var i = 0; i < pois.Count; i++)
                 {

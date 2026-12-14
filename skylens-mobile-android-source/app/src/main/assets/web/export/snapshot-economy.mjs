@@ -1,5 +1,18 @@
 export { renderCityStatistics } from './snapshot-city-statistics.mjs'
 
+export function readZoningSummary(manifest) {
+  const summary = manifest?.zoningSummary
+  if (summary?.cellMeters !== 8 || !Array.isArray(summary.groups) || !Number.isSafeInteger(summary.totalFeatures) ||
+      summary.totalFeatures !== manifest.files?.['Zoning_Boundary.json']?.features) return null
+  let total = 0
+  for (const item of summary.groups) {
+    if (typeof item?.label !== 'string' || !Number.isSafeInteger(item.features) || item.features <= 0 ||
+        !Number.isFinite(item.areaKm2) || Math.abs(item.areaKm2 - item.features * .000064) > 1e-7) return null
+    total += item.features
+  }
+  return total === summary.totalFeatures ? summary : null
+}
+
 export async function readEconomicSnapshots(root) {
   const load = async (entry, file, isAvailable) => {
     if (entry?.file !== file) return null
@@ -17,7 +30,7 @@ export async function readEconomicSnapshots(root) {
       load(extra?.economy, 'Economy/DistrictEconomy.json', data => data.history || data.districts),
       load(extra?.cityStatistics, 'Economy/CityStatistics.json', data => data.demographics || data.finance),
     ])
-    return { economy, cityStatistics }
+    return { economy, cityStatistics, zoningSummary: readZoningSummary(manifest) }
   } catch { return {} }
 }
 

@@ -1,0 +1,4 @@
+# Patch scripts embed source text verbatim into generated assets.
+skylens-desktop-source/scripts/*.mjs text eol=lf
+skylens-desktop-source/scripts/*.js text eol=lf
+skylens-desktop-source/app/assets/*.js text eol=lf

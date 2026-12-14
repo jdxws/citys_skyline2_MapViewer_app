@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -7,7 +6,7 @@ namespace SkylensAtlas.Export.Native
 {
     /// <summary>
     /// Standards-compliant Little-Endian TIFF 6.0 / OGC GeoTIFF 1.1 writer for
-    /// single-band, uncompressed Int16, strip-based rasters in WGS84 / UTM Zone 31N (EPSG:32631).
+    /// single-band, uncompressed Int16/Float32, strip-based rasters in WGS84 / UTM Zone 31N (EPSG:32631).
     /// Compatible with WaterMaskBuilder, snapshot-terrain.mjs, and geotiff.js.
     /// </summary>
     internal static class GeoTiffWriter
@@ -29,11 +28,21 @@ namespace SkylensAtlas.Export.Native
             int height,
             double scaleX,
             double scaleY,
-            Action<int, short[]> fillRowTopDown)
+            Action<int, short[]> fillRowTopDown) =>
+            WriteUtm31N(filePath, width, height, scaleX, scaleY, fillRowTopDown);
+
+        internal static void WriteFloat32Utm31N(string filePath, int width, int height, double scaleX, double scaleY,
+            Action<int, float[]> fillRowTopDown) =>
+            WriteUtm31N(filePath, width, height, scaleX, scaleY, fillRowTopDown);
+
+        private static void WriteUtm31N<T>(string filePath, int width, int height, double scaleX, double scaleY,
+            Action<int, T[]> fillRowTopDown) where T : struct
         {
+            bool floating = typeof(T) == typeof(float);
+            int sampleBytes = floating ? 4 : 2;
             if (width <= 0 || height <= 0)
                 throw new ArgumentOutOfRangeException(nameof(width), "GeoTIFF dimensions must be positive.");
-            if (scaleX <= 0 || scaleY <= 0 || double.IsNaN(scaleX) || double.IsNaN(scaleY))
+            if (scaleX <= 0 || scaleY <= 0 || double.IsNaN(scaleX) || double.IsNaN(scaleY) || double.IsInfinity(scaleX) || double.IsInfinity(scaleY))
                 throw new ArgumentOutOfRangeException(nameof(scaleX), "GeoTIFF pixel scale must be positive and finite.");
             if (fillRowTopDown == null)
                 throw new ArgumentNullException(nameof(fillRowTopDown));
@@ -44,19 +53,17 @@ namespace SkylensAtlas.Export.Native
 
             checked
             {
-                var bytesPerRow = (uint)(width * 2);
+                var bytesPerRow = (uint)(width * sampleBytes);
                 var pixelBytes = (long)bytesPerRow * height;
                 var stripOffsetsPos = (uint)(8L + pixelBytes);
                 var stripByteCountsPos = (uint)(stripOffsetsPos + (long)height * 4L);
                 var ifdPos = (uint)(stripByteCountsPos + (long)height * 4L);
 
-                // 18 IFD entries in strict ascending TIFF tag order.
-                const ushort entryCount = 18;
+                // Keep raster hashes stable across identical exports. The manifest carries preparedAt.
+                const ushort entryCount = 17;
                 var payloadPos = (uint)(ifdPos + 2L + entryCount * 12L + 4L);
 
                 var softwareBytes = Encoding.ASCII.GetBytes(SoftwareValue);
-                var dateTimeBytes = Encoding.ASCII.GetBytes(
-                    DateTime.UtcNow.ToString("yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture) + "\0");
                 var geoAsciiBytes = Encoding.ASCII.GetBytes(GeoAsciiParams);
                 var noDataBytes = Encoding.ASCII.GetBytes(NoDataAscii);
 
@@ -77,7 +84,6 @@ namespace SkylensAtlas.Export.Native
 
                 var cursor = payloadPos;
                 var offSoftware = cursor; cursor += PadEven((uint)softwareBytes.Length);
-                var offDateTime = cursor; cursor += PadEven((uint)dateTimeBytes.Length);
                 var offPixelScale = cursor; cursor += 24u; // 3 doubles
                 var offTiepoint = cursor; cursor += 48u;   // 6 doubles
                 var offGeoKeys = cursor; cursor += (uint)(geoKeys.Length * 2);
@@ -94,24 +100,15 @@ namespace SkylensAtlas.Export.Native
                     bw.Write(ifdPos);
 
                     // Pixel strips: 1 row per strip, top-to-bottom.
-                    var rowValues = new short[width];
-                    var rowBytes = new byte[width * 2];
+                    var rowValues = new T[width];
+                    var rowBytes = new byte[width * sampleBytes];
                     for (var y = 0; y < height; y++)
                     {
                         fillRowTopDown(y, rowValues);
-                        if (BitConverter.IsLittleEndian)
-                        {
-                            Buffer.BlockCopy(rowValues, 0, rowBytes, 0, rowBytes.Length);
-                        }
-                        else
-                        {
-                            for (var x = 0; x < width; x++)
-                            {
-                                var v = (ushort)rowValues[x];
-                                rowBytes[x * 2] = (byte)(v & 0xFF);
-                                rowBytes[x * 2 + 1] = (byte)(v >> 8);
-                            }
-                        }
+                        Buffer.BlockCopy(rowValues, 0, rowBytes, 0, rowBytes.Length);
+                        if (!BitConverter.IsLittleEndian)
+                            for (int x = 0; x < rowBytes.Length; x += sampleBytes)
+                                Array.Reverse(rowBytes, x, sampleBytes);
                         bw.Write(rowBytes);
                     }
 
@@ -127,7 +124,7 @@ namespace SkylensAtlas.Export.Native
                     bw.Write(entryCount);
                     WriteTagLong(bw, 256, 1, (uint)width);                     // ImageWidth
                     WriteTagLong(bw, 257, 1, (uint)height);                    // ImageLength
-                    WriteTagShort(bw, 258, 16);                                // BitsPerSample
+                    WriteTagShort(bw, 258, (ushort)(sampleBytes * 8));                                // BitsPerSample
                     WriteTagShort(bw, 259, 1);                                 // Compression = None
                     WriteTagShort(bw, 262, 1);                                 // PhotometricInterpretation = BlackIsZero
                     WriteTagLong(bw, 273, (uint)height, stripOffsetsPos);      // StripOffsets
@@ -136,8 +133,7 @@ namespace SkylensAtlas.Export.Native
                     WriteTagLong(bw, 279, (uint)height, stripByteCountsPos);   // StripByteCounts
                     WriteTagShort(bw, 284, 1);                                 // PlanarConfiguration = Chunky
                     WriteTagOffset(bw, 305, TypeAscii, (uint)softwareBytes.Length, offSoftware);
-                    WriteTagOffset(bw, 306, TypeAscii, (uint)dateTimeBytes.Length, offDateTime);
-                    WriteTagShort(bw, 339, 2);                                 // SampleFormat = Signed Int
+                    WriteTagShort(bw, 339, (ushort)(floating ? 3 : 2));         // IEEE floating point or signed integer
                     WriteTagOffset(bw, 33550, TypeDouble, 3, offPixelScale);   // ModelPixelScaleTag
                     WriteTagOffset(bw, 33922, TypeDouble, 6, offTiepoint);     // ModelTiepointTag
                     WriteTagOffset(bw, 34735, TypeShort, (uint)geoKeys.Length, offGeoKeys);
@@ -147,7 +143,6 @@ namespace SkylensAtlas.Export.Native
 
                     // Deferred tag payloads.
                     WritePadded(bw, softwareBytes);
-                    WritePadded(bw, dateTimeBytes);
 
                     bw.Write(scaleX);
                     bw.Write(scaleY);

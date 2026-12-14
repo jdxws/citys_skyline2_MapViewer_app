@@ -1,3 +1,4 @@
+import { installTraffic } from './snapshot-traffic.mjs'
 import { snapshotSession, readSnapshot } from './export-renderer.mjs'
 import { createDemSource, elevationColors, readTerrainTiff } from './snapshot-terrain.mjs'
 import { matchBuildingHeights } from './snapshot-buildings.mjs'
@@ -102,9 +103,10 @@ async function init(map) {
   const terrainFile = 'GeoTIFF/Elevation.tif', heightFile = 'GeoJSON/Building_Heights.json'
   const hasTerrain = manifest.supplemental?.terrain?.file === terrainFile || !!manifest.cartoFiles?.[terrainFile]
   const hasBuildings = manifest.supplemental?.buildingHeights?.file === heightFile
-  if (!hasTerrain && !hasBuildings) return
-
   const dock = ensureDock()
+  const traffic = makeDockButton('sk-traffic-trigger', '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h14v-3l-2-5H5l-2 5v3Zm2 0v2m10-2v2M4 9h12M6 11h1m6 0h1"/></svg>')
+  installTraffic(map, root, manifest, traffic, dock, readSnapshot)
+  if (!hasTerrain && !hasBuildings) return
   const viewControl = makeDockButton('sk-3d-trigger', ICON_3D)
   const terrainControl = makeDockButton('sk-terrain-trigger', ICON_TERRAIN)
   const button = viewControl.button

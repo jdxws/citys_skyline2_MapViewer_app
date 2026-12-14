@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Newtonsoft.Json;
+using SkylensAtlas.Export.Native;
 
 namespace SkylensAtlas.Data
 {
@@ -17,30 +18,31 @@ namespace SkylensAtlas.Data
 
     internal static class SnapshotBuilder
     {
-        private static readonly (string File, string Geometry)[] Sources =
+        private static readonly string[] Sources =
         {
-            ("Building_Boundary.json", "Polygon"),
-            ("Network_Centerline.json", "LineString"),
-            ("Area_Boundary.json", "Polygon"),
-            ("POI_Location.json", "Point"),
-            ("Route_Centerline.json", "LineString"),
-            ("Zoning_Boundary.json", "Polygon"),
-            ("Network_Boundary.json", "Polygon")
-        };
-
-        private static readonly string[] Rasters =
-        {
-            "Depth.tif"
+            "Building_Boundary.json", "Network_Centerline.json", "Area_Boundary.json",
+            "POI_Location.json", "Route_Centerline.json", "Zoning_Boundary.json", "Network_Boundary.json"
         };
 
         internal static SnapshotResult Prepare(string exportDirectory, string snapshotsDirectory,
-            string stylesDirectory, CancellationToken cancellation = default)
+            SnapshotCapture capture, CancellationToken cancellation = default)
         {
             cancellation.ThrowIfCancellationRequested();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            capture.Progress = 45;
+            capture.WriteZoning(cancellation);
+            capture.WriteZoning = null;
+            Mod.Log.Info($"SKYLENS Atlas zoning written in {timer.ElapsedMilliseconds} ms.");
+            capture.Progress = 75;
             Directory.CreateDirectory(snapshotsDirectory);
             var ready = Path.Combine(snapshotsDirectory, ".pending-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(ready);
-            try { return PrepareCore(exportDirectory, snapshotsDirectory, stylesDirectory, ready, cancellation); }
+            try
+            {
+                var result = PrepareCore(exportDirectory, snapshotsDirectory, capture, ready, cancellation);
+                Mod.Log.Info($"SKYLENS Atlas background preparation finished in {timer.ElapsedMilliseconds} ms.");
+                return result;
+            }
             finally
             {
                 if (Directory.Exists(ready)) Directory.Delete(ready, true);
@@ -48,29 +50,36 @@ namespace SkylensAtlas.Data
         }
 
         private static SnapshotResult PrepareCore(string exportDirectory, string snapshotsDirectory,
-            string stylesDirectory, string ready, CancellationToken cancellation)
+            SnapshotCapture capture, string ready, CancellationToken cancellation)
         {
             var files = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
-            double[] buildingBounds = null;
-            foreach (var source in Sources)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var input = FindSource(exportDirectory, "GeoJSON", source.File);
-                var info = GeoJsonInspector.Inspect(input, source.Geometry);
-                if (source.File == "Building_Boundary.json") buildingBounds = (double[])info["bounds"];
-                var destination = Path.Combine(ready, "GeoJSON", source.File);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                File.Copy(input, destination);
-                files.Add(source.File, info);
-            }
-
             var cartoFiles = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
-            var supplemental = new Dictionary<string, object>(StringComparer.Ordinal);
-            foreach (var raster in Rasters)
+            double[] buildingBounds = null;
+            var geoDirectory = Path.Combine(ready, "GeoJSON");
+            Directory.CreateDirectory(geoDirectory);
+            // Only accept metadata produced by this job's validated geometry writers.
+            // Copy and checksum each file in one pass, even across drives.
+            foreach (var file in Sources)
             {
                 cancellation.ThrowIfCancellationRequested();
-                FindSource(exportDirectory, "GeoTIFF", raster);
+                var input = FindSource(exportDirectory, "GeoJSON", file);
+                var layer = capture.Layers[file];
+                var fileInfo = CopyAndHash(input, Path.Combine(geoDirectory, file), cancellation);
+                if (layer.Bytes != (long)fileInfo["bytes"] || layer.Objects.Values.Sum() != layer.Count)
+                    throw new InvalidDataException("Incomplete native layer: " + file);
+                var bounds = layer.Count == 0 ? null : layer.Bounds;
+                if (file == "Building_Boundary.json") buildingBounds = bounds;
+                var info = new Dictionary<string, object>
+                {
+                    ["features"] = layer.Count, ["bytes"] = layer.Bytes, ["sha256"] = fileInfo["sha256"],
+                    ["bounds"] = bounds, ["objects"] = layer.Objects
+                };
+                files.Add(file, info);
+                cartoFiles.Add("GeoJSON/" + file, fileInfo);
+                capture.Progress = 75 + files.Count * 12 / Sources.Length;
             }
+            var supplemental = new Dictionary<string, object>(StringComparer.Ordinal);
+            var depth = FindSource(exportDirectory, "GeoTIFF", "Depth.tif");
             foreach (var input in Directory.GetFiles(exportDirectory, "*", SearchOption.AllDirectories))
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -80,10 +89,10 @@ namespace SkylensAtlas.Data
                     relative == "Economy/CityStatistics.json.tmp" || relative == "GeoJSON/Road_Turns.json.tmp" ||
                     relative == "GeoJSON/Road_Traffic.json.tmp")
                     continue;
+                if (cartoFiles.ContainsKey(relative)) continue;
                 var destination = Path.Combine(ready, relative.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                if (!File.Exists(destination)) File.Copy(input, destination);
-                var info = FileInfo(input);
+                var info = CopyAndHash(input, destination, cancellation);
                 string supplementalKey = relative == "GeoTIFF/Elevation.tif" ? "terrain"
                     : relative == "GeoJSON/Building_Heights.json" ? "buildingHeights"
                     : relative == "Economy/DistrictEconomy.json" ? "economy"
@@ -98,38 +107,22 @@ namespace SkylensAtlas.Data
                 if (supplementalKey == null || supplementalKey == "terrain")
                     cartoFiles.Add(relative, info);
             }
-            var styleFiles = Array.Empty<(string Path, string Relative)>();
-            if (!string.IsNullOrEmpty(stylesDirectory) && Directory.Exists(stylesDirectory))
-            {
-                styleFiles = Directory.GetFiles(stylesDirectory, "*", SearchOption.AllDirectories)
-                    .Select(path => (
-                        Path: path,
-                        Relative: path.Substring(stylesDirectory.Length)
-                            .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                            .Replace(Path.DirectorySeparatorChar, '/')))
-                    .OrderBy(item => item.Relative, StringComparer.Ordinal).ToArray();
-            }
-            foreach (var style in styleFiles)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var relative = "Styles/" + style.Relative;
-                cartoFiles.Add(relative, FileInfo(style.Path));
-            }
-
+            capture.Progress = 90;
             Dictionary<string, object> water;
             try
             {
                 cancellation.ThrowIfCancellationRequested();
-                var depth = FindSource(exportDirectory, "GeoTIFF", "Depth.tif");
-                water = WaterMaskBuilder.Build(depth, Path.Combine(ready, "water-mask.png"), buildingBounds);
+                water = WaterMaskBuilder.Build(depth, Path.Combine(ready, "water-mask.png"), buildingBounds,
+                    (string)cartoFiles["GeoTIFF/Depth.tif"]["sha256"]);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!(ex is OperationCanceledException))
             {
                 var mask = Path.Combine(ready, "water-mask.png");
                 if (File.Exists(mask)) File.Delete(mask);
                 water = new Dictionary<string, object> { ["error"] = ex.Message };
             }
 
+            capture.Progress = 94;
             var parts = cartoFiles.OrderBy(item => item.Key, StringComparer.Ordinal)
                 .Select(item => item.Key + ":" + item.Value["sha256"]).ToList();
             parts.Insert(0, "CityMap-snapshot-layout-v3");
@@ -148,6 +141,7 @@ namespace SkylensAtlas.Data
                 ["rasters"] = new Dictionary<string, object> { ["water"] = water },
                 ["datasetId"] = datasetId
             };
+            manifest["zoningSummary"] = capture.ZoningSummary;
             if (supplemental.Count > 0) manifest["supplemental"] = supplemental;
             var published = Path.Combine(snapshotsDirectory, datasetId);
             cancellation.ThrowIfCancellationRequested();
@@ -175,14 +169,7 @@ namespace SkylensAtlas.Data
                             Thread.Sleep(500);
                         }
                     }
-                    foreach (var style in styleFiles)
-                    {
-                        cancellation.ThrowIfCancellationRequested();
-                        var destination = Path.Combine(published, "Styles",
-                            style.Relative.Replace('/', Path.DirectorySeparatorChar));
-                        Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                        File.Copy(style.Path, destination);
-                    }
+                    capture.Progress = 98;
                     // A snapshot is visible to the server only after this last file appears.
                     var temporaryManifest = Path.Combine(published, ".manifest.tmp");
                     cancellation.ThrowIfCancellationRequested();
@@ -218,11 +205,23 @@ namespace SkylensAtlas.Data
                 return Hex(hash.ComputeHash(file));
         }
 
-        private static Dictionary<string, object> FileInfo(string path) => new Dictionary<string, object>
+        private static Dictionary<string, object> CopyAndHash(string source, string destination,
+            CancellationToken cancellation)
         {
-            ["bytes"] = new System.IO.FileInfo(path).Length,
-            ["sha256"] = HashFile(path)
-        };
+            using var input = File.OpenRead(source);
+            using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var sha = SHA256.Create();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) != 0)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                output.Write(buffer, 0, read);
+                sha.TransformBlock(buffer, 0, read, null, 0);
+            }
+            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            return new Dictionary<string, object> { ["bytes"] = output.Position, ["sha256"] = Hex(sha.Hash) };
+        }
 
         private static string HashBytes(byte[] bytes)
         {

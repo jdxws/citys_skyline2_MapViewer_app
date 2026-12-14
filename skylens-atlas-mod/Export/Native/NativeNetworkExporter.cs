@@ -210,6 +210,7 @@ namespace SkylensAtlas.Export.Native
 
         internal static void Export(
             NativeSharedData shared,
+            RoadTrafficExport traffic,
             string centerlinePath,
             string boundaryPath,
             out int centerlineCount,
@@ -228,7 +229,7 @@ namespace SkylensAtlas.Export.Native
             ResolveLabelsAndCategories(shared, stats, uiGroups);
 
             var projection = NativeProjection.Default;
-            centerlineCount = WriteCenterlines(shared, stats, roundaboutsByNode, projection, centerlinePath);
+            centerlineCount = WriteCenterlines(shared, stats, roundaboutsByNode, projection, centerlinePath, traffic);
             boundaryCount = WriteBoundaries(shared, stats, statIndexByEntity, roundaboutsByNode, projection, boundaryPath);
         }
 
@@ -989,14 +990,14 @@ namespace SkylensAtlas.Export.Native
             List<NetworkStat> stats,
             Dictionary<Entity, RoundaboutInfo> roundaboutsByNode,
             NativeProjection projection,
-            string filePath)
+            string filePath, RoadTrafficExport traffic)
         {
             var worldNodes = new List<double3>(64);
             var wgs84Nodes = new List<double3>(64);
             var roundaboutConnections = new Dictionary<Entity, List<double3>>();
             var roundaboutRingSamples = new List<KeyValuePair<double, double3>>(64);
 
-            return GeoJsonStreamWriter.WriteFile(filePath, writer =>
+            return GeoJsonStreamWriter.WriteFile(filePath, shared.Capture, writer =>
             {
                 // 1. Export all non-roundabout edges first, recording exact roundabout connection points.
                 for (var i = 0; i < stats.Count; i++)
@@ -1015,8 +1016,28 @@ namespace SkylensAtlas.Export.Native
                         AddRoundaboutConnection(roundaboutConnections, stat.End, worldNodes[worldNodes.Count - 1]);
 
                     ProjectWorldNodesToWgs84(worldNodes, projection, wgs84Nodes);
-                    if (wgs84Nodes.Count >= 2)
-                        writer.WriteLineStringFeature(wgs84Nodes, stat, WriteNetworkProperties);
+                    if (wgs84Nodes.Count < 2) continue;
+                    double? forward = null, backward = null;
+                    var access = (stat.ObjectType & NativeNetworkObject.Road) != 0
+                        ? traffic.ReadAccess(stat.Entity, out forward, out backward) : null;
+                    if (access.HasValue)
+                    {
+                        stat.Direction = access.Value;
+                        stat.DirectionText = stat.Direction.ToString("G");
+                    }
+
+                    var feature = writer.FeatureCount;
+                    writer.WriteLineStringFeature(wgs84Nodes, stat, WriteNetworkProperties);
+                    if (!access.HasValue || writer.FeatureCount == feature) continue;
+                    traffic.Roads.Add(stat.Entity, (feature, forward, backward));
+                    if (access.Value != NativeNetworkDirection.Both) continue;
+                    if (stat.StartIsRoundabout)
+                        traffic.RingContacts.Add((stat.Start, stat.Entity, wgs84Nodes[0].x, wgs84Nodes[0].y));
+                    if (stat.EndIsRoundabout)
+                    {
+                        var end = wgs84Nodes[wgs84Nodes.Count - 1];
+                        traffic.RingContacts.Add((stat.End, stat.Entity, end.x, end.y));
+                    }
                 }
 
                 // 2. Export roundabout centerlines as closed circular rings incorporating edge connection points.
@@ -1074,8 +1095,10 @@ namespace SkylensAtlas.Export.Native
                     if (last.x != startPoint.x || last.y != startPoint.y)
                         wgs84Nodes.Add(startPoint);
 
-                    if (wgs84Nodes.Count >= 2)
-                        writer.WriteLineStringFeature(wgs84Nodes, stat, WriteNetworkProperties);
+                    if (wgs84Nodes.Count < 2) continue;
+                    var count = writer.FeatureCount;
+                    writer.WriteLineStringFeature(wgs84Nodes, stat, WriteNetworkProperties);
+                    if (writer.FeatureCount > count) traffic.WrittenRings.Add(stat.Entity);
                 }
             });
         }
@@ -1216,7 +1239,7 @@ namespace SkylensAtlas.Export.Native
         {
             var ringBuffer = new List<double3>(128);
 
-            return GeoJsonStreamWriter.WriteFile(filePath, writer =>
+            return GeoJsonStreamWriter.WriteFile(filePath, shared.Capture, writer =>
             {
                 for (var i = 0; i < stats.Count; i++)
                 {

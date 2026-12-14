@@ -81,10 +81,10 @@ Download packages from **[Releases](https://github.com/jdxws/citys_skyline2_MapV
 
 | Platform | Download | Description |
 | --- | --- | --- |
-| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Setup.exe) | v0.1.6 installation wizard with a choice of installation directory |
-| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS.Desktop-0.1.6-Portable.exe) | v0.1.6 portable executable; launch directly |
-| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.1.6/SKYLENS-Android-0.1.6.apk) | v0.1.6; synchronized release with the CS2 mod hotfix (same client features as v0.1.5) |
-| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.2.0 (standalone native exporter — **no Carto required**, CS2 1.7.*) |
+| Windows installer | [Setup.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.2.2/SKYLENS.Desktop-0.2.2-Setup.exe) | v0.2.2 installation wizard with a choice of installation directory |
+| Windows without installation | [Portable.exe](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.2.2/SKYLENS.Desktop-0.2.2-Portable.exe) | v0.2.2 portable executable; launch directly |
+| Android | [APK](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/download/v0.2.2/SKYLENS-Android-0.2.2.apk) | v0.2.2, Android 8.0+ |
+| CS2 Companion Mod | [Paradox Mods #170099](https://mods.paradoxplaza.com/mods/170099/Windows) | SKYLENS Atlas v0.2.2 (standalone native exporter — **no Carto required**, CS2 1.7.*) |
 
 ### Windows
 
@@ -102,7 +102,7 @@ Supports 64-bit Windows 10/11. Release packages include Electron and the files n
 
 Requires Android 8.0 (API 26) or later. Builds with the same signing certificate can update in place. Keep your original snapshot ZIPs before upgrading; uninstalling clears the application's map library.
 
-**Android v0.1.6 update:** synchronized release alongside the CS2 mod hotfix (same offline viewer features as v0.1.5; existing v0.1.5 offline clients do not need to reinstall). v0.1.6 uses the same signing certificate as v0.1.1 – v0.1.5 (`versionCode 12`) and can update them in place. Android device verification has not been performed for this release.
+**[What’s new in v0.2.2](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases/tag/v0.2.2)** Follow export progress, inspect traffic in both directions and include it in map exports. Fixes cover turns, building heights and district profit totals. Older snapshots remain readable. Optional high precision preserves fractional elevation and water depth, adding about 40 MiB to the uncompressed rasters. Compact export remains the default.
 
 **Older-version upgrade notice:** v0.1.1 – v0.1.6 use a different signing certificate from v0.1.0 and cannot update v0.1.0 in place. Back up your original snapshot ZIPs and any maps you need before uninstalling the old app, installing the new version, and importing snapshots again. Uninstalling clears the application's map library.
 
@@ -250,12 +250,12 @@ Build the installer and portable executable:
 npm run dist
 ```
 
-Expected outputs for version 0.1.6:
+Expected outputs for version 0.2.2:
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.1.6-Setup.exe
-  SKYLENS Desktop-0.1.6-Portable.exe
+  SKYLENS Desktop-0.2.2-Setup.exe
+  SKYLENS Desktop-0.2.2-Portable.exe
 ```
 
 The installer uses a wizard, allows changing the installation directory, and defaults to installing for the current user. The first build needs an internet connection to download npm dependencies, Electron, and NSIS tools. A successful build should still be followed by installation, launch, and uninstall checks. Additional packaging instructions are available in the [Chinese publishing guide](docs/发布与Windows安装包.md).

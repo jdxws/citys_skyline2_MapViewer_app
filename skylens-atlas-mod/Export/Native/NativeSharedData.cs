@@ -165,10 +165,10 @@ namespace SkylensAtlas.Export.Native
         internal int Employee;
         internal int Household;
         internal int Labor;
-        internal int Profit;
+        internal long Profit;
         internal int ResidentFemale;
         internal int ResidentMale;
-        internal int Wage;
+        internal long Wage;
         internal float AgeSum;
 
         internal double GetAverageAge()
@@ -199,6 +199,7 @@ namespace SkylensAtlas.Export.Native
     /// </summary>
     internal sealed class NativeSharedData
     {
+        internal SnapshotCapture Capture { get; } = new SnapshotCapture();
         private readonly Dictionary<Entity, string> _labelNameCache = new Dictionary<Entity, string>();
         private readonly Dictionary<Entity, string> _prefabNameCache = new Dictionary<Entity, string>();
         private readonly Dictionary<Entity, string> _assetDisplayNameCache = new Dictionary<Entity, string>();
@@ -975,7 +976,7 @@ namespace SkylensAtlas.Export.Native
                             stat.Company++;
 
                             if (TryGetComponent(renter, out TaxPayer taxData))
-                                stat.Profit = taxData.m_UntaxedIncome * TaxSystem.kUpdatesPerDay;
+                                stat.Profit += (long)taxData.m_UntaxedIncome * TaxSystem.kUpdatesPerDay;
 
                             if (isFirstShop)
                             {
@@ -1031,7 +1032,7 @@ namespace SkylensAtlas.Export.Native
                                         if (workplaceEmployees[k].m_Worker != citizen)
                                             continue;
 
-                                        var salary = economyParameter.GetWage(workerData.m_Level);
+                                        long salary = economyParameter.GetWage(workerData.m_Level);
                                         if (dividendByCompany.TryGetValue(workerData.m_Workplace, out var dividend))
                                             salary += dividend;
 

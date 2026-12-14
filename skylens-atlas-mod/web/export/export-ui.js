@@ -1,7 +1,7 @@
 import { GROUPS, routeKey, isSubway, validateSize } from './export-model.js'
 import { snapshotSession, readSnapshot, renderMap, renderMetro, saveExport } from './export-renderer.js'
 
-const labels = { terrain: '地形设色与等高线', water: '水体', parks: '公园与绿地', buildings: '建筑', roads: '道路', tracks: '铁路轨道', paths: '步道', waterways: '航道', districts: '行政区', pois: '设施图标', stops: '交通站点', labels: '文字标注' }
+const labels = { terrain: '地形设色与等高线', water: '水体', parks: '公园与绿地', buildings: '建筑', roads: '道路', traffic: '道路拥堵（快照）', tracks: '铁路轨道', paths: '步道', waterways: '航道', districts: '行政区', pois: '设施图标', stops: '交通站点', labels: '文字标注' }
 const modes = { Bus: '公交', Train: '火车', Tram: '有轨电车', Subway: '地铁', Ship: '船舶', Ferry: '渡轮', Airplane: '航空' }
 const ICON_EXPORT = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2v9.2"/><path d="m6.5 9.2 3.5 3.5 3.5-3.5"/><path d="M3.5 14.2v1.6a1.2 1.2 0 0 0 1.2 1.2h10.6a1.2 1.2 0 0 0 1.2-1.2v-1.6"/></svg>'
 
@@ -82,8 +82,10 @@ async function openExport() {
   const defaults = new Set(['water', 'parks', 'buildings', 'roads', 'tracks', 'paths', 'pois', 'labels'])
   const topography = window.skylensMap.getLayer('skylens-topography')
   if (topography) defaults.add('terrain')
+  const traffic = window.skylensMap.getLayer('skylens-traffic-overview')
+  if (traffic) defaults.add('traffic')
   for (const key of GROUPS) {
-    if (key === 'terrain' && !topography) continue
+    if ((key === 'terrain' && !topography) || (key === 'traffic' && !traffic)) continue
     const label = element('label', '', 'sk-export-check'), input = document.createElement('input')
     input.type = 'checkbox'; input.name = 'groups'; input.value = key; input.checked = defaults.has(key)
     label.append(input, document.createTextNode(labels[key])); dialog.querySelector('[data-groups]').append(label)

@@ -53,6 +53,9 @@ namespace SkylensAtlas.Export.Native
         {
             var stat = s.Stat;
             var zoning = s.Zoning;
+            // Entity.Index is only a join key within this snapshot, never a persistent building ID.
+            if (stat.ObjectType == "Building")
+                GeoJsonStreamWriter.WriteProp(w, "entity_index", stat.Entity.Index);
             GeoJsonStreamWriter.WriteProp(w, "Name", s.Name);
             GeoJsonStreamWriter.WriteProp(w, "Address_District", s.DistrictName);
             GeoJsonStreamWriter.WriteProp(w, "Address_Street", s.StreetName);
@@ -87,7 +90,7 @@ namespace SkylensAtlas.Export.Native
             var quadRing = new double3[4];
             var dynamicRing = new List<double3>(64);
 
-            return GeoJsonStreamWriter.WriteFile(filePath, writer =>
+            return GeoJsonStreamWriter.WriteFile(filePath, shared.Capture, writer =>
             {
                 // 1. Export all standard buildings.
                 var stats = shared.BuildingStats;

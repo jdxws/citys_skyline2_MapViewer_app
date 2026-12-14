@@ -69,6 +69,19 @@ test('importPath：快照文件夹 → 地图库，重复导入保留自定义�
   assert.deepEqual(await fs.readdir(lib.stagingDir), [])
 })
 
+test('导入时只计算道路和复合道路，不把步道、轨道、水路计入路段数', async () => {
+  const lib = await makeLibrary()
+  const src = await makeSnapshot(await tmp('road-count'))
+  const file = path.join(src, 'manifest.json')
+  const manifest = JSON.parse(await fs.readFile(file, 'utf8'))
+  manifest.files['Network_Centerline.json'] = { features: 9959, objects: {
+    Road: 4785, 'Pathway, Road': 1862, Pathway: 2257, Track: 775, Waterway: 86, Taxiway: 188, Runway: 6,
+  } }
+  await fs.writeFile(file, JSON.stringify(manifest))
+  const [entry] = await importPath(src, lib)
+  assert.equal(entry.stats.roads, 6647)
+})
+
 test('importPath：一个文件夹里有多个快照时全部导入', async () => {
   const lib = await makeLibrary()
   const root = await tmp('multi')
@@ -95,11 +108,17 @@ test('importPath：错误情况给出清楚的提示且不留垃圾', async () =
   assert.equal((await lib.list()).length, 0)
 })
 
-test('importPath：zip 压缩包（含外层文件夹）', { skip: (() => { try { execFileSync('zip', ['-v'], { stdio: 'ignore' }); return false } catch { return 'zip 命令不可用' } })() }, async () => {
+// Windows includes bsdtar with ZIP support even when Info-ZIP is absent.
+const zipTool = process.platform === 'win32' ? 'tar.exe' : 'zip'
+const canZip = (() => {
+  try { execFileSync(zipTool, [zipTool === 'zip' ? '-v' : '--version'], { stdio: 'ignore' }); return true }
+  catch { return false }
+})()
+test('importPath：zip 压缩包（含外层文件夹）', { skip: !canZip && '没有可用的 ZIP 打包命令' }, async () => {
   const lib = await makeLibrary()
   const root = await tmp('zip')
   await makeSnapshot(path.join(root, 'inner'), 'bbbbbbbbbbbbbbbb')
-  execFileSync('zip', ['-qr', path.join(root, 'snap.zip'), 'inner'], { cwd: root })
+  execFileSync(zipTool, [zipTool === 'zip' ? '-qr' : '-acf', path.join(root, 'snap.zip'), 'inner'], { cwd: root })
   const [entry] = await importPath(path.join(root, 'snap.zip'), lib)
   assert.equal(entry.id, 'bbbbbbbbbbbbbbbb')
   assert.equal(entry.name, 'snap')

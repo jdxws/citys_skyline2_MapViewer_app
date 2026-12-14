@@ -126,6 +126,11 @@ async function buildEntry(stageDir, name, source) {
   const id = manifest?.datasetId
   if (typeof id !== 'string' || !SNAPSHOT_ID.test(id)) throw new ImportError('manifest.json 中没有有效的快照 ID（datasetId）')
   const count = file => manifest.files?.[file]?.features ?? null
+  const network = manifest.files?.['Network_Centerline.json']?.objects
+  const roads = network && typeof network === 'object'
+    ? Object.entries(network).reduce((sum, [kind, number]) =>
+      sum + (kind.split(',').some(part => part.trim() === 'Road') && Number.isSafeInteger(number) && number > 0 ? number : 0), 0)
+    : count('Network_Centerline.json')
   return {
     id,
     name,
@@ -134,7 +139,7 @@ async function buildEntry(stageDir, name, source) {
     bytes: await dirSize(stageDir),
     stats: {
       buildings: count('Building_Boundary.json'),
-      roads: count('Network_Centerline.json'),
+      roads,
       pois: count('POI_Location.json'),
       routes: count('Route_Centerline.json'),
     },

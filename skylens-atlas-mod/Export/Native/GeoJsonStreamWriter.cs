@@ -2,11 +2,38 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Unity.Mathematics;
 
 namespace SkylensAtlas.Export.Native
 {
+    // Owned by one export. Only copied values, never ECS handles, reach the worker.
+    internal sealed class SnapshotCapture
+    {
+        internal readonly Dictionary<string, LayerSummary> Layers = new(StringComparer.Ordinal);
+        internal Action<CancellationToken> WriteZoning;
+        internal object ZoningSummary;
+        internal volatile int Progress;
+    }
+
+    internal sealed class LayerSummary
+    {
+        internal readonly Dictionary<string, int> Objects = new(StringComparer.Ordinal);
+        internal int Count;
+        internal long Bytes;
+        internal readonly double[] Bounds = { double.PositiveInfinity, double.PositiveInfinity,
+            double.NegativeInfinity, double.NegativeInfinity };
+
+        internal void Record(double3 point)
+        {
+            Bounds[0] = Math.Min(Bounds[0], point.x);
+            Bounds[1] = Math.Min(Bounds[1], point.y);
+            Bounds[2] = Math.Max(Bounds[2], point.x);
+            Bounds[3] = Math.Max(Bounds[3], point.y);
+        }
+    }
+
     /// <summary>
     /// Low-allocation streaming UTF-8 GeoJSON FeatureCollection writer.
     /// Produces RFC 7946 FeatureCollections compatible with GeoJsonInspector and the SKYLENS viewer.
@@ -14,7 +41,12 @@ namespace SkylensAtlas.Export.Native
     internal sealed class GeoJsonStreamWriter : IDisposable
     {
         private readonly StreamWriter _streamWriter;
-        private readonly JsonTextWriter _json;
+        private sealed class LayerWriter : JsonTextWriter
+        {
+            internal readonly LayerSummary Summary = new();
+            internal LayerWriter(TextWriter writer) : base(writer) { }
+        }
+        private readonly LayerWriter _json;
         private bool _closed;
 
         internal int FeatureCount { get; private set; }
@@ -26,7 +58,7 @@ namespace SkylensAtlas.Export.Native
                 Directory.CreateDirectory(directory);
 
             _streamWriter = new StreamWriter(filePath, false, new UTF8Encoding(false), 65536);
-            _json = new JsonTextWriter(_streamWriter)
+            _json = new LayerWriter(_streamWriter)
             {
                 Formatting = Formatting.None
             };
@@ -37,14 +69,16 @@ namespace SkylensAtlas.Export.Native
             _json.WriteStartArray();
         }
 
-        internal static int WriteFile(string filePath, Action<GeoJsonStreamWriter> writeFeatures)
+        internal static int WriteFile(string filePath, SnapshotCapture capture, Action<GeoJsonStreamWriter> writeFeatures)
         {
             if (writeFeatures == null) throw new ArgumentNullException(nameof(writeFeatures));
-            using (var writer = new GeoJsonStreamWriter(filePath))
-            {
-                writeFeatures(writer);
-                return writer.FeatureCount;
-            }
+            var writer = new GeoJsonStreamWriter(filePath);
+            using (writer) writeFeatures(writer);
+            var summary = writer._json.Summary;
+            summary.Count = writer.FeatureCount;
+            summary.Bytes = new FileInfo(filePath).Length;
+            capture.Layers.Add(Path.GetFileName(filePath), summary);
+            return writer.FeatureCount;
         }
 
         internal void WritePointFeature(double3 coord, Action<JsonTextWriter> writeProperties)
@@ -141,6 +175,11 @@ namespace SkylensAtlas.Export.Native
         {
             w.WritePropertyName(name);
             w.WriteValue(value ?? string.Empty);
+            if (name == "Object" && w is LayerWriter layer)
+            {
+                var counts = layer.Summary.Objects;
+                counts[value ?? string.Empty] = counts.TryGetValue(value ?? string.Empty, out var n) ? n + 1 : 1;
+            }
         }
 
         internal static void WriteProp(JsonTextWriter w, string name, int value)
@@ -190,6 +229,7 @@ namespace SkylensAtlas.Export.Native
         private void WriteCoord(double3 coord)
         {
             _json.WriteStartArray();
+            _json.Summary.Record(coord);
             _json.WriteValue(coord.x);
             _json.WriteValue(coord.y);
             _json.WriteValue(NativeProjection.SanitizeFinite(coord.z));

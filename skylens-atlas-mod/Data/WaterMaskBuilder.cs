@@ -13,7 +13,7 @@ namespace SkylensAtlas.Data
     // Reject other TIFF layouts explicitly instead of publishing a wrong mask.
     internal static class WaterMaskBuilder
     {
-        internal static Dictionary<string, object> Build(string source, string destination, double[] buildingBounds)
+        internal static Dictionary<string, object> Build(string source, string destination, double[] buildingBounds, string sourceHash)
         {
             using (var tiff = new Tiff(source))
             {
@@ -92,7 +92,7 @@ namespace SkylensAtlas.Data
                 {
                     ["file"] = "water-mask.png",
                     ["source"] = "Depth.tif",
-                    ["sourceSha256"] = SnapshotBuilder.HashFile(source),
+                    ["sourceSha256"] = sourceHash,
                     ["epsg"] = epsg,
                     ["noData"] = noData,
                     ["width"] = width,

@@ -26,7 +26,7 @@
       Residents: '居民', Employees: '员工', Households: '住户', Companies: '公司',
       'Average age': '平均年龄', 'Sex ratio (M/F)': '性别比（男/女）', Age: '年龄', 'Sex ratio': '性别比',
       'GDP / personal income': 'GDP / 居民收入', 'Not provided': '快照未提供',
-      'Profit · exported field': '利润 · 导出字段', 'Wage · labor-weighted field': '工资 · 按劳动人口加权',
+      'District profit total': '各区企业利润合计', 'Profit per company': '企业平均利润', 'Total profit': '利润总额', 'Profit field': '原始利润字段', 'Wage · labor-weighted field': '工资 · 按劳动人口加权',
       'Area · km²': '面积 · 平方公里', 'Profit per resident · derived': '人均利润 · 派生值',
       'Residents / km² · derived': '人口密度 · 人/平方公里', 'Residents per household · derived': '平均家庭人数 · 派生值',
       'Employees / residents · derived': '员工/居民比 · 派生值', 'Companies / 1,000 residents · derived': '每千名居民对应公司数 · 派生值',
@@ -54,7 +54,7 @@
       Residents: '거주자', Employees: '근로자', Households: '가구', Companies: '기업',
       'Average age': '평균 연령', 'Sex ratio (M/F)': '성비(남/여)', Age: '연령', 'Sex ratio': '성비',
       'GDP / personal income': 'GDP / 개인 소득', 'Not provided': '제공되지 않음',
-      'Profit · exported field': '이익 · 내보낸 필드', 'Wage · labor-weighted field': '임금 · 노동 인구 가중',
+      'District profit total': '행정구역 이익 합계', 'Profit per company': '기업당 평균 이익', 'Total profit': '이익 합계', 'Profit field': '원본 이익 필드', 'Wage · labor-weighted field': '임금 · 노동 인구 가중',
       'Area · km²': '면적 · km²', 'Profit per resident · derived': '1인당 이익 · 계산값',
       'Residents / km² · derived': '인구 밀도 · 명/km²', 'Residents per household · derived': '가구당 평균 인원 · 계산값',
       'Employees / residents · derived': '근로자/거주자 비율 · 계산값', 'Companies / 1,000 residents · derived': '거주자 1,000명당 기업 수 · 계산값',
@@ -103,6 +103,14 @@
     return Number.isFinite(value) ? value : 0
   }
   const sum = (rows, key) => rows.reduce((total, row) => total + numeric(row, key), 0)
+  // Older snapshots only carry Profit, whose interpretation varies by exporter.
+  // Never aggregate averages, or treat an absent total as zero.
+  function profitSummary(districts) {
+    if (!districts.length || !districts.every(d => Number.isFinite(d.ProfitTotal))) return null
+    const total = sum(districts, 'ProfitTotal')
+    const companies = sum(districts, 'Company')
+    return { total, average: companies > 0 ? total / companies : null }
+  }
   const display = value => number(value)
   const metric = (label, value) => {
     const card = document.createElement('div')
@@ -122,7 +130,8 @@
     wrapper.className = 'skylens-insights-table-wrap'
     const tableEl = document.createElement('table')
     tableEl.className = 'skylens-insights-table'
-    const headers = ['District', 'Residents', 'Age', 'Sex ratio (M/F)', 'Residents / km²', 'Residents / household', 'Employment ratio', 'Profit', 'Profit / resident', 'Wage']
+    const hasTotals = profitSummary(districts) !== null
+    const headers = ['District', 'Residents', 'Age', 'Sex ratio (M/F)', 'Residents / km²', 'Residents / household', 'Employment ratio', ...(hasTotals ? ['Total profit', 'Profit per company', 'Profit / resident'] : ['Profit field']), 'Wage']
     const head = document.createElement('thead')
     const headRow = document.createElement('tr')
     for (const label of headers) {
@@ -138,7 +147,7 @@
       const population = numeric(district, 'Resident_Male') + numeric(district, 'Resident_Female')
       const areaKm2 = numeric(district, 'Area') / 1_000_000
       const households = numeric(district, 'Household')
-      const profit = numeric(district, 'Profit')
+      const profit = district.ProfitTotal
       const values = [
         district.Name || t('Unnamed district'),
         display(population),
@@ -147,8 +156,10 @@
         areaKm2 > 0 ? precise(population / areaKm2) : '—',
         households > 0 ? precise(population / households) : '—',
         population > 0 ? `${precise(numeric(district, 'Employee') / population * 100)}%` : '—',
-        precise(profit),
-        population > 0 ? precise(profit / population) : '—',
+        ...(hasTotals ? [precise(profit),
+          district.Company > 0 ? precise(profit / district.Company) : '—',
+          population > 0 ? precise(profit / population) : '—',
+        ] : [Number.isFinite(district.Profit) ? precise(district.Profit) : '—']),
         precise(numeric(district, 'Wage')),
       ]
       values.forEach((value, index) => {
@@ -195,7 +206,7 @@
     const totalEmployees = sum(districts, 'Employee')
     const totalHouseholds = sum(districts, 'Household')
     const totalCompanies = sum(districts, 'Company')
-    const totalProfit = sum(districts, 'Profit')
+    const profits = profitSummary(districts)
     const totalLabor = sum(districts, 'Labor')
     const weightedWage = totalLabor > 0
       ? districts.reduce((total, district) => total + numeric(district, 'Wage') * numeric(district, 'Labor'), 0) / totalLabor
@@ -237,10 +248,11 @@
       metric(t('Employees'), display(totalEmployees)),
       metric(t('Households'), display(totalHouseholds)),
       metric(t('Companies'), display(totalCompanies)),
-      metric(t('Profit · exported field'), precise(totalProfit)),
+      ...(profits ? [metric(t('District profit total'), precise(profits.total)),
+        metric(t('Profit per company'), profits.average == null ? '—' : precise(profits.average))] : []),
       metric(t('Wage · labor-weighted field'), weightedWage === null ? '—' : precise(weightedWage)),
       metric(t('Area · km²'), precise(sum(districts, 'Area') / 1_000_000)),
-      metric(t('Profit per resident · derived'), totalResidents > 0 ? precise(totalProfit / totalResidents) : '—'),
+      ...(profits ? [metric(t('Profit per resident · derived'), totalResidents > 0 ? precise(profits.total / totalResidents) : '—')] : []),
       metric(t('Residents / km² · derived'), totalAreaKm2 > 0 ? precise(totalResidents / totalAreaKm2) : '—'),
       metric(t('Residents per household · derived'), totalHouseholds > 0 ? precise(totalResidents / totalHouseholds) : '—'),
       metric(t('Employees / residents · derived'), totalResidents > 0 ? `${precise(totalEmployees / totalResidents * 100)}%` : '—'),
@@ -257,9 +269,13 @@
 
     const note = document.createElement('p')
     note.className = 'skylens-insights-note'
-    note.textContent = cachedSummary?.economy
-      ? { zh: '利润与工资来自 SKYLENS Atlas 地图导出。GDP 数据来自统计局。', ko: '이익과 임금은 SKYLENS Atlas 지도 내보내기에서, GDP는 통계국에서 가져옵니다.' }[document.documentElement.lang.split('-')[0]] || 'Profit and wages come from SKYLENS Atlas map export. GDP comes from the Bureau of Statistics.'
-      : t('GDP and personal income are not exported as named measures. Profit is the source Profit field; profit per resident is only a derived comparison, not GDP per capita. Wage is the source Wage field (unit not specified), weighted by Labor for the city figure.')
+    const profitNote = profits
+      ? { zh: '利润按各区企业汇总，基于游戏税前收入字段折算。人均利润仅供比较。', ko: '이익은 행정구역별 기업의 과세 전 소득을 기준으로 집계됩니다. 1인당 이익은 비교용입니다.' }[currentLanguage()] || 'District profit uses the game’s untaxed income field. Per-resident profit is for comparison.'
+      : { zh: '旧快照未提供各区利润总额，仅展示原始利润字段。重新导出可查看合计和人均利润。', ko: '이전 스냅샷에는 이익 합계가 없어 원본 값만 표시합니다. 다시 내보내면 합계와 1인당 이익을 볼 수 있습니다.' }[currentLanguage()] || 'This snapshot has no district totals. Only the original profit field is shown. Re-export for totals and per-resident profit.'
+    const gdpNote = cachedSummary?.economy
+      ? { zh: 'GDP 数据来自统计局。', ko: 'GDP는 통계국에서 제공합니다.' }[currentLanguage()] || 'GDP comes from the Bureau of Statistics.'
+      : { zh: '该快照未提供 GDP。', ko: '스냅샷에 GDP가 없습니다.' }[currentLanguage()] || 'GDP is unavailable in this snapshot.'
+    note.textContent = profitNote + ' ' + gdpNote
     fragment.append(note)
 
     const landUseSection = document.createElement('h3')
@@ -268,7 +284,10 @@
     const landUseStatus = document.createElement('div')
     landUseStatus.className = 'skylens-insights-status'
     if (zoningSummary) {
-      landUseStatus.textContent = `${display(zoningSummary.totalFeatures)} ${t('Features')} · ${t('approximate polygon area')}`
+      const areaMethod = zoningSummary.cellMeters === 8
+        ? ({ zh: '按游戏分区网格统计 · 每格 64 m²', ko: '게임 구역 셀 기준 · 64 m²' }[currentLanguage()] || 'Game grid · 64 m² per cell')
+        : t('approximate polygon area')
+      landUseStatus.textContent = display(zoningSummary.totalFeatures) + ' ' + t('Features') + ' · ' + areaMethod
       const zoningTable = document.createElement('table')
       zoningTable.className = 'skylens-insights-table skylens-zoning-table'
       const head = document.createElement('thead')
@@ -420,6 +439,7 @@
         const summary = await pending
         if (!summary.districts.length) throw new Error(t('No district records in this snapshot.'))
         cachedSummary = summary
+        cachedZoningSummary = summary.zoningSummary ?? null
         render(panel, summary.districts, summary.zoningUrl)
         panel.dataset.loaded = 'true'
       } catch (error) {

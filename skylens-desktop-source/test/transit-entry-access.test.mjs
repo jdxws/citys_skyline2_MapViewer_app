@@ -285,8 +285,11 @@ async function testRealCity(workerSource) {
   ))
   console.log('安德里 station-building entrance route passed')
 
-  const anfu = pois.features[5105]?.geometry?.coordinates
-  const chongfenglin = pois.features[5039]?.geometry?.coordinates
+  // ECS iteration order changes between exports. Locate the station, not a former array position.
+  const station = name => pois.features.find(f => f.properties?.Name === name &&
+    f.properties?.Category === 'TransportationGeneric' && f.geometry?.type === 'Point')?.geometry.coordinates
+  const anfu = station('安福')
+  const chongfenglin = station('铳锋林')
   assert.ok(anfu && chongfenglin)
   const directInterchange = dispatch({
     type: 'route-transit',

@@ -23,10 +23,10 @@ namespace SkylensAtlas.Export.Native
             internal int Employee;
             internal int Household;
             internal int Labor;
-            internal int Profit;
+            internal long Profit;
             internal int ResidentFemale;
             internal int ResidentMale;
-            internal int Wage;
+            internal long Wage;
 
             internal void Add(NativeBuildingStat stat)
             {
@@ -108,7 +108,13 @@ namespace SkylensAtlas.Export.Native
             GeoJsonStreamWriter.WriteProp(w, "Household", agg != null ? agg.Household : 0);
             GeoJsonStreamWriter.WriteProp(w, "Labor", agg != null ? agg.Labor : 0);
             GeoJsonStreamWriter.WriteProp(w, "Object", s.ObjectType);
+            // Retain Profit as the per-company average for legacy clients.
             GeoJsonStreamWriter.WriteProp(w, "Profit", agg != null ? agg.GetAverageProfit() : 0d, 2);
+            if (s.ObjectType == "District")
+            {
+                w.WritePropertyName("ProfitTotal");
+                w.WriteValue(agg?.Profit ?? 0L);
+            }
             GeoJsonStreamWriter.WriteProp(w, "Resident_Female", agg != null ? agg.ResidentFemale : 0);
             GeoJsonStreamWriter.WriteProp(w, "Resident_Male", agg != null ? agg.ResidentMale : 0);
             GeoJsonStreamWriter.WriteProp(w, "SexRatio", agg != null ? agg.GetSexRatio() : 0d, 4);
@@ -124,7 +130,7 @@ namespace SkylensAtlas.Export.Native
             var projection = NativeProjection.Default;
             var ringBuffer = new List<double3>(64);
 
-            return GeoJsonStreamWriter.WriteFile(filePath, writer =>
+            return GeoJsonStreamWriter.WriteFile(filePath, shared.Capture, writer =>
             {
                 using var areaQuery = shared.EntityManager.CreateEntityQuery(new EntityQueryDesc
                 {

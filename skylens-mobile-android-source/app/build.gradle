@@ -10,8 +10,8 @@ android {
         applicationId "io.github.skylens.mobile"
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName "0.1.6"
+        versionCode 14
+        versionName "0.2.2"
         manifestPlaceholders = [appLabel: "SKYLENS"]
     }
 

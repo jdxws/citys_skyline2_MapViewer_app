@@ -91,7 +91,7 @@ namespace SkylensAtlas.Export.Native
             var projection = NativeProjection.Default;
             var pointsBuffer = new List<double3>(512);
 
-            return GeoJsonStreamWriter.WriteFile(filePath, writer =>
+            return GeoJsonStreamWriter.WriteFile(filePath, shared.Capture, writer =>
             {
                 using var routeQuery = shared.EntityManager.CreateEntityQuery(new EntityQueryDesc
                 {

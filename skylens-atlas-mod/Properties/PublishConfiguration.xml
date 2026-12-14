@@ -49,12 +49,14 @@
   <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
   <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="0.2.0" />
+  <ModVersion Value="0.2.2" />
   <ChangeLog>
-v0.2.0 (Standalone Native Exporter — No Carto Required):
-- Completely removed the runtime dependency on Carto (`87428`). SKYLENS Atlas is now a standalone mod with its own built-in pure-managed C# ECS exporter producing all 7 GeoJSON layers (`Zoning_Boundary`, `Area_Boundary`, `Building_Boundary`, `POI_Location`, `Route_Centerline`, `Network_Centerline`, `Network_Boundary`) and 2 GeoTIFF rasters (`Depth.tif`, `Elevation.tif`).
-- Zero Burst jobs in the export pipeline: immune to CS2 patch struct-layout ABI crashes and parallel hash-set deadlocks.
-- 100% snapshot schema compatibility with existing Web, Windows Desktop, and Android offline viewers.
+v0.2.2
+- Show export progress and write zoning geometry in the background. Reuse zoning totals and layer metadata.
+- Add optional high-precision terrain and water depth. Default snapshots keep the compact format.
+- Display directional traffic and include road conditions in PNG exports.
+- Improve driving turn restrictions, building-height matching and district profit totals.
+- 本次更新包含导出进度、分区统计优化、可选高精度地形和水深、双向路况及导航和统计修复。
   </ChangeLog>
   <GameVersion Value="1.7.*" />
   <ExternalLink Type="github" Url="https://github.com/jdxws/citys_skyline2_MapViewer_app" />
