@@ -8,17 +8,33 @@
 <body>
 <header><div class="wrap bar">
   <div class="wordmark"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path fill="#2d8276" d="M1 23 18 33 35 23 18 14Z"/><path fill="#44b69c" stroke="#103936" stroke-width="2" d="M1 17 18 27 35 17 18 8Z"/><path fill="#91f4d8" stroke="#103936" stroke-width="2" d="M1 11 18 21 35 11 18 2Z"/></svg> SKYLENS <b>Atlas</b></div>
-  <span class="ready" id="ready" role="status">准备离线资源中，可先选文件</span>
   <button id="install" hidden>安装应用</button><button id="help">使用帮助</button>
 </div></header>
 <main class="wrap">
-  <section class="hero"><div><small>0.3.0-dev.1 &nbsp; / &nbsp; 网页修订 2</small><h1>我的地图库</h1>
+  <section class="hero"><div><small>0.3.0-dev.1 &nbsp; / &nbsp; 网页修订 3</small><h1>我的地图库</h1>
   <p id="summary">在此设备上浏览城市快照</p></div>
   <label class="primary picker" id="pick"><span aria-hidden="true">＋</span> 导入地图
     <input id="file" type="file" aria-label="导入地图 ZIP">
   </label></section>
-  <div id="boot" role="status">正在加载导入组件… 若长时间没有变化，请在系统浏览器中刷新此页。</div>
-  <div id="connection" role="status" hidden><span></span> <button type="button" id="retry">重新加载</button></div>
+  <section id="connection" class="offline" data-state="loading" aria-labelledby="ready">
+    <div class="offline-head">
+      <span class="offline-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2">
+          <path class="arrow" d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+          <path class="check" d="m5 12 4.5 4.5L19 7"/>
+          <path class="bang" d="M12 5v9m0 4v.5"/>
+        </svg>
+      </span>
+      <h2 id="ready" role="status">正在准备离线资源</h2>
+      <b id="cache-percent" aria-hidden="true"></b>
+    </div>
+    <div id="cache-body">
+      <div id="cache-meter" class="pending" role="progressbar" aria-label="离线文件下载进度" aria-valuemin="0"><i></i></div>
+      <div class="offline-stats"><span id="cache-count">正在连接下载服务…</span><span>已用时 <b id="cache-time">00:00</b></span></div>
+    </div>
+    <p id="cache-hint">正在加载地图组件，请保持页面打开。若长时间没有变化，请在系统浏览器中刷新。</p>
+    <button type="button" id="retry" hidden>重新加载</button>
+  </section>
   <details id="file-help">
     <summary>没有弹出文件选择窗口？</summary>
     <p>请用下方的系统控件选择手机里保存的地图 ZIP，无需解压。</p>
@@ -28,7 +44,12 @@
     <input id="page-url" type="text" readonly hidden aria-label="网页地址">
   </details>
   <div id="notice" role="status" hidden></div>
-  <section class="progress" hidden><div><b id="step"></b><button id="cancel">取消</button></div><progress max="100"></progress></section>
+  <section class="progress" hidden>
+    <div><b id="step"></b><button id="cancel">取消</button></div>
+    <progress max="100" aria-labelledby="step"></progress>
+    <div class="import-stats"><span id="import-size"></span><span>已用时 <span id="import-time"></span></span></div>
+    <p id="import-help" hidden>大地图处理时间较长，请保持页面打开。也可以稍后尝试轻量 ZIP。</p>
+  </section>
   <section id="tools" hidden><input type="search" placeholder="搜索城市或快照编号" aria-label="搜索城市或快照编号">
     <select aria-label="排序"><option value="recent">最近使用</option><option value="time">导出时间</option><option value="name">城市名称</option><option value="bytes">占用空间</option></select>
   </section>

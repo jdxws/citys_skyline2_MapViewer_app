@@ -2,7 +2,7 @@
 importScripts('inflate.js','archive.js','library.js')
 onmessage = async ({data:file}) => {
   try {
-    const result = await AtlasZip.inspect(file,(key,at,count) => postMessage({key,at,count}))
+    const result = await AtlasZip.inspect(file,(key,at,count,checked,total) => postMessage({key,at,count,checked,total}))
     const {id,bytes} = result.meta
     if (await AtlasDB.get(id)) { postMessage({duplicate:id}); return }
     const space = await navigator.storage?.estimate?.().catch(() => null)

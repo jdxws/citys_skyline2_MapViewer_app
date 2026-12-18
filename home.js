@@ -9,6 +9,7 @@ const el = (tag,text,css) => {
 const size = bytes => (bytes / 1048576).toFixed(1)+' MiB'
 const time = date => new Date(date).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
 let active, deferred, enabled = false, unsupported = ''
+const savedMessage = '地图已保存在本机。请重新加载离线资源后再打开地图。'
 const waitingMessage = '导入成功。地图资源正在准备，完成后即可打开。'
 function notice(text='',error=false) {
   $('#notice').textContent = text
@@ -39,7 +40,7 @@ function card(city,variants) {
   link.onclick = event => {
     if (enabled) return
     event.preventDefault()
-    if ($('#connection').hidden) connection('地图资源正在下载，请等顶部显示「可离线使用」后再打开。')
+    if (offlineCard.dataset.state === 'loading') offlineTick()
     $('#connection').scrollIntoView({block:'nearest'})
   }
   const cover = el('div',null,'cover')
@@ -121,9 +122,85 @@ function busy(value) {
   $('#pick').classList.toggle('busy',value)
   $('#retry').disabled = value
 }
-function connection(text='') {
-  $('#connection span').textContent = text
-  $('#connection').hidden = !text
+const offlineCard = $('#connection')
+const cacheTitle = $('#ready')
+const cacheHint = $('#cache-hint')
+const cacheMeter = $('#cache-meter')
+const bootTime = performance.now()
+let completed = 0, total = 0, lastWrite = bootTime, cacheTimer, service
+const layers = {
+  'manifest.json':'快照清单', 'water-mask.png':'水域轮廓',
+  'Building_Boundary.json':'建筑轮廓', 'Network_Centerline.json':'道路和轨道',
+  'Area_Boundary.json':'行政区边界', 'Route_Centerline.json':'公交线路',
+  'POI_Location.json':'兴趣点', 'Zoning_Boundary.json':'用地分区',
+  'Network_Boundary.json':'道路轮廓', 'Elevation.tif':'地形高程',
+  'Building_Heights.json':'建筑高度', 'Subway_Station_Entrances.json':'地铁出入口',
+  'Road_Turns.json':'路口转向', 'Road_Traffic.json':'道路拥堵',
+  'DistrictEconomy.json':'分区经济', 'CityStatistics.json':'城市统计'
+}
+function elapsedText(start) {
+  const secs = Math.floor((performance.now()-start)/1000)
+  return [Math.floor(secs/60),secs%60].map(n=>String(n).padStart(2,'0')).join(':')
+}
+function offlineTick() {
+  const now = performance.now()
+  $('#cache-time').textContent = elapsedText(bootTime)
+  const stalled = now-lastWrite > 18000
+  const disconnected = navigator.onLine === false
+  $('#retry').hidden = !stalled && !disconnected
+  const hint = disconnected ? '网络已断开。请联网后重新加载，已保存的地图会保留。' :
+    stalled ? '下载还没完成。网络较慢时可能需要多等一会儿，若进度不再变化可重新加载。' :
+    completed && completed === total ? '文件已下载，正在启用离线查看。请保持页面打开。' :
+    '现在就能选择 ZIP，下载完成后即可打开地图。请保持页面打开。'
+  if (cacheHint.textContent !== hint) cacheHint.textContent = hint
+}
+function cacheProgress(event) {
+  const data = event.data
+  if (enabled || unsupported || offlineCard.dataset.state === 'failed' ||
+      data?.type !== 'atlas-cache' || event.source?.scriptURL !== new URL('./sw.js',location.href).href) return
+  if (data.state === 'space') { cacheFailure('可用空间不足。请释放设备空间后重试，保留本站的地图数据。'); return }
+  if (data.state === 'failed') { cacheFailure('文件下载未完成。请检查网络连接后重新加载。'); return }
+  if (!Number.isSafeInteger(data.total) || data.total <= 0 || !Number.isSafeInteger(data.completed) ||
+      data.completed < completed || data.completed > data.total) return
+  if (data.completed > completed) lastWrite = performance.now()
+  completed = data.completed
+  total = data.total
+  const title = completed === total ? '正在启用离线查看' : '正在下载离线资源'
+  if (cacheTitle.textContent !== title) cacheTitle.textContent = title
+  const percent = Math.floor(100*completed/total)
+  $('#cache-percent').textContent = percent+'%'
+  $('#cache-count').textContent = '已下载 '+completed+' / '+total+' 个文件'
+  cacheMeter.setAttribute('aria-valuemax',total)
+  cacheMeter.setAttribute('aria-valuenow',completed)
+  cacheMeter.setAttribute('aria-valuetext',$('#cache-count').textContent)
+  cacheMeter.classList.toggle('pending',completed === 0)
+  cacheMeter.firstElementChild.style.width = completed ? percent+'%' : ''
+  offlineTick()
+}
+function stopCacheTimer() {
+  clearInterval(cacheTimer)
+  $('#cache-body').hidden = true
+  $('#cache-percent').hidden = true
+  service?.removeEventListener('message',cacheProgress)
+}
+function cacheFailure(message) {
+  if (enabled || offlineCard.dataset.state === 'failed') return
+  stopCacheTimer()
+  offlineCard.dataset.state = 'failed'
+  cacheTitle.textContent = unsupported ? '暂时无法查看地图' : '离线资源未就绪'
+  cacheHint.textContent = message
+  if ($('#notice').textContent === waitingMessage) notice(savedMessage)
+  $('#retry').hidden = false
+}
+function cacheReady() {
+  enabled = true
+  stopCacheTimer()
+  offlineCard.dataset.state = 'ready'
+  $('#retry').hidden = true
+  cacheTitle.className = 'ready ok'
+  cacheTitle.textContent = '可离线使用'
+  cacheHint.textContent = '地图组件已就绪，可以打开本机地图。'
+  if ([waitingMessage,savedMessage].includes($('#notice').textContent)) notice('导入成功，点击城市卡片即可查看。')
 }
 function load(file) {
   if (!file || active) return
@@ -138,17 +215,20 @@ function load(file) {
   $('.progress').hidden = false
   $('#cancel').disabled = false
   $('#step').textContent = '正在检查 '+file.name+'…'
-  $('progress').value = 0
-  let timer
-  function watchdog() {
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      if (active === worker) $('#step').textContent = '导入较慢，请保持页面打开。可先尝试轻量 ZIP。'
-    },20000)
+  const meter = $('progress'), detail = $('#import-size')
+  meter.removeAttribute('value')
+  detail.textContent = 'ZIP · '+size(file.size)
+  const started = performance.now()
+  let updated = started
+  function tick() {
+    $('#import-time').textContent = elapsedText(started)
+    $('#import-help').hidden = performance.now()-updated < 20000
   }
+  tick()
+  const timer = setInterval(tick,1000)
   function finish(message,error=false) {
     if (active !== worker) return
-    clearTimeout(timer)
+    clearInterval(timer)
     worker.terminate()
     active = null
     $('.progress').hidden = true
@@ -156,29 +236,32 @@ function load(file) {
     notice(message,error)
     $('#tools input').value = ''
     selected.clear()
-    render().catch(() => connection('无法读取地图库，请检查网站存储权限。'))
+    render().catch(() => notice('无法读取地图库，请检查网站存储权限。',true))
   }
   $('#cancel').onclick = () => finish('已取消导入。')
   worker.onerror = () => finish('导入器启动失败，请检查网络或换用系统浏览器。',true)
   worker.onmessageerror = () => finish('没有收到文件数据，请将 ZIP 保存到手机后重试。',true)
   worker.onmessage = ({data}) => {
     if (active !== worker) return
-    watchdog()
+    updated = performance.now()
+    $('#import-help').hidden = true
     if (data.error) finish(data.error,true)
     else if (data.duplicate) finish('这份快照已在地图库中，原来的名称和浏览位置已保留。')
     else if (data.done) {
-      finish(enabled ? '导入成功，点击城市卡片即可查看。' : waitingMessage)
+      finish(enabled ? '导入成功，点击城市卡片即可查看。' : offlineCard.dataset.state === 'failed' ? savedMessage : waitingMessage)
       navigator.storage?.persist?.().catch(() => {})
     } else if (data.saving) {
       $('#step').textContent = '正在保存到本机…'
-      $('progress').value = 96
+      meter.removeAttribute('value')
+      detail.textContent = '地图校验完成'
       $('#cancel').disabled = true
     } else {
-      $('#step').textContent = '正在校验 '+data.key.split('/').pop()
-      $('progress').value = 2+data.at/data.count*93
+      const name = data.key.split('/').pop()
+      $('#step').textContent = '正在校验 '+(layers[name] || name)
+      meter.value = 100 * (data.total ? data.checked/data.total : data.at/data.count)
+      detail.textContent = '校验 '+Math.floor(meter.value)+'% · 第 '+(data.at+1)+'/'+data.count+' 项'
     }
   }
-  watchdog()
   try { worker.postMessage(file) }
   catch { finish('无法读取该文件，请将 ZIP 保存到手机的下载目录后重新选择。',true) }
 }
@@ -220,7 +303,7 @@ window.addEventListener('pageshow',() => { if (enabled) render() })
 window.addEventListener('beforeinstallprompt',e => { e.preventDefault(); deferred=e; $('#install').hidden=false })
 $('#install').onclick = async () => { await deferred.prompt(); $('#install').hidden=true }
 async function start() {
-  if (!window.isSecureContext || !navigator.serviceWorker) {
+  if (!window.isSecureContext || !('serviceWorker' in navigator)) {
     unsupported = '当前页面无法使用离线服务，请用手机系统浏览器通过 HTTPS 打开网址。'
   } else if (!window.indexedDB || !window.Worker || !window.TransformStream || !window.WritableStream || !window.AtlasDB) {
     unsupported = '浏览器缺少本地存储或导入组件，请在新版系统浏览器中打开。'
@@ -232,15 +315,28 @@ async function start() {
   // ZIP selection and IndexedDB import do not depend on the offline cache.
   // Only opening the viewer needs an active service worker for snapshot URLs.
   render().catch(() => notice('地图库读取失败，请确认浏览器允许网站存储。',true))
-  const service = navigator.serviceWorker
+  // The first install runs before this tab has a controller. Subscribe before
+  // register(), then ask a running install to replay its latest counters.
+  service = navigator.serviceWorker
+  service.addEventListener('message',cacheProgress)
   const reg = await service.register('./sw.js',{updateViaCache:'none'})
   const changed = () => {
-    if (reg.waiting && reg.active) $('#ready').textContent = '已下载新版，关闭所有页面后更新'
-    if (!reg.active && !reg.waiting && !reg.installing && !enabled) {
-      connection('离线资源下载失败，请确认网络可用后重新加载。')
+    if (reg.waiting && reg.active && enabled) {
+      cacheHint.textContent = '新版已下载。关闭本站所有页面，再打开即可更新。'
     }
   }
-  function track() { reg.installing?.addEventListener('statechange',changed) }
+  function track() {
+    const worker = reg.installing
+    if (!worker) return
+    worker.addEventListener('statechange',() => {
+      if (worker.state === 'redundant' && !reg.active && !reg.waiting && !reg.installing)
+        cacheFailure('离线资源下载失败，请检查网络后重新加载。')
+      changed()
+    })
+    if (!enabled) {
+      try { worker.postMessage({type:'atlas-cache-status'}) } catch {}
+    }
+  }
   track()
   reg.addEventListener('updatefound',track)
   await service.ready
@@ -251,21 +347,11 @@ async function start() {
     service.addEventListener('controllerchange',check)
     check()
   })
-  enabled = true
-  connection()
-  $('#ready').className = 'ready ok'
-  $('#ready').textContent = '可离线使用'
-  if ($('#notice').textContent === waitingMessage) notice('导入成功，点击城市卡片即可查看。')
+  cacheReady()
   changed()
 }
-const slow = setTimeout(() => {
-  if (!enabled && $('#connection').hidden)
-    connection('离线资源还在下载，可以先导入 ZIP。若长时间未完成，请检查网络后重新加载。')
-},12000)
-start().catch(() => {
-  $('#ready').textContent = '暂时无法查看地图'
-  connection(unsupported || '离线服务无法启动，请检查网络或使用系统浏览器重新打开。')
-}).finally(() => clearTimeout(slow))
-$('#boot').hidden = true
+offlineTick()
+cacheTimer = setInterval(offlineTick,1000)
+start().catch(() => cacheFailure(unsupported || '离线服务无法启动，请检查网络或使用系统浏览器重新打开。'))
 // The user may have chosen a file before the deferred scripts finished loading.
 for (const input of inputs) choose(input)

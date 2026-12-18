@@ -70,7 +70,7 @@ globalThis.AtlasZip = (() => {
     }
     return entries
   }
-  function decode(entry) {
+  function decode(entry, onBytes) {
     let stream = entry.blob.stream()
     if (entry.method === 8) {
       try { stream = stream.pipeThrough(new DecompressionStream('deflate-raw')) }
@@ -95,6 +95,7 @@ globalThis.AtlasZip = (() => {
         length += chunk.length
         if (length > entry.size) invalid()
         for (let i=0; i<chunk.length; i++) crc = (crc >>> 8) ^ table[(crc ^ chunk[i]) & 255]
+        if (onBytes && length < entry.size) onBytes(length)
         controller.enqueue(chunk)
       },
       flush() {
@@ -114,9 +115,13 @@ globalThis.AtlasZip = (() => {
       if (!entries.has(key)) invalid('快照不完整，缺少 '+key)
     const sourceId = lite && idOK(manifest.sourceDatasetId) ? manifest.sourceDatasetId : undefined
     const payload = []
-    let bytes = 0
+    // Report uncompressed work, not the number of files. Zoning alone can
+    // represent half a city. Throttle intermediate worker messages.
+    const total = [...entries.values()].reduce((sum,item) => sum+item.size,0)
+    let bytes = 0, checked = 0
     for (const [key,item] of entries) {
-      progress(key,payload.length,entries.size)
+      const report = offset => progress(key,payload.length,entries.size,checked+offset,total)
+      report(0)
       // An owned Blob survives removal of the original file on the phone.
       const blob = new Blob([await item.blob.arrayBuffer()])
       const owned = {...item,blob}
@@ -124,9 +129,16 @@ globalThis.AtlasZip = (() => {
       // before committing, including large optional layers. Stream and discard
       // decoded chunks instead of keeping an uncompressed terrain in memory.
       if (key !== 'manifest.json') {
-        try { await decode(owned).pipeTo(new WritableStream()) }
+        let last = performance.now()
+        const update = offset => {
+          const now = performance.now()
+          if (now - last >= 100) { last = now; report(offset) }
+        }
+        try { await decode(owned,update).pipeTo(new WritableStream()) }
         catch { invalid('文件校验失败，请重新复制 '+key) }
       }
+      report(item.size)
+      checked += item.size
       bytes += blob.size
       payload.push([key,owned])
     }
