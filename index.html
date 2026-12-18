@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#103936"><title>SKYLENS Atlas · 地图库</title>
+<link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./home.css">
+<script defer src="./library.js"></script><script defer src="./home.js"></script></head>
+<body>
+<header><div class="wrap bar">
+  <div class="wordmark"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path fill="#2d8276" d="M1 23 18 33 35 23 18 14Z"/><path fill="#44b69c" stroke="#103936" stroke-width="2" d="M1 17 18 27 35 17 18 8Z"/><path fill="#91f4d8" stroke="#103936" stroke-width="2" d="M1 11 18 21 35 11 18 2Z"/></svg> SKYLENS <b>Atlas</b></div>
+  <span class="ready" id="ready" role="status">正在准备离线资源</span>
+  <button id="install" hidden>安装应用</button><button id="help">使用帮助</button>
+</div></header>
+<main class="wrap">
+  <section class="hero"><div><small>CITIES: SKYLINES II &nbsp; / &nbsp; 0.3.0-dev.1</small><h1>我的地图库</h1>
+  <p id="summary">在此设备上浏览城市快照</p></div>
+  <button class="primary" id="pick" disabled><span>＋</span> 导入地图</button>
+  <input id="file" type="file" hidden accept=".zip,application/zip,application/x-zip-compressed"></section>
+  <div id="notice" role="status" hidden></div>
+  <section class="progress" hidden><div><b id="step"></b><button id="cancel">取消</button></div><progress max="100"></progress></section>
+  <section id="tools" hidden><input type="search" placeholder="搜索城市或快照编号" aria-label="搜索城市或快照编号">
+    <select aria-label="排序"><option value="recent">最近使用</option><option value="time">导出时间</option><option value="name">城市名称</option><option value="bytes">占用空间</option></select>
+  </section>
+  <section id="empty"><img alt="" src="./icon-512.png" width="168" height="168">
+  <div><h2>把第一座城市带到这里</h2><p>在游戏中用 SKYLENS Atlas 导出快照，将 ZIP 保存到手机，点击「导入地图」或把 ZIP 拖到这里。</p>
+  <p>支持旧版完整快照和新版轻量 ZIP。</p></div></section>
+  <section id="grid"></section>
+  <footer>快照仅保存在当前浏览器，清理网站数据后需要重新导入。请保留原始 ZIP。</footer>
+</main>
+<dialog id="guide"><form method="dialog">
+  <h2>如何打开城市地图</h2>
+  <ol><li>在游戏模组选项中选择「同时生成 ZIP」，再导出城市。旧快照也可手动压缩，需包含 manifest.json、GeoJSON 和 water-mask.png。</li>
+  <li>传到手机的「文件」或下载目录。每个 ZIP 只放一座城市，使用普通 ZIP 格式，不加密。</li>
+  <li>用系统浏览器打开本页并导入。等到显示「可离线使用」后，即可在同一浏览器离线查看。</li></ol>
+  <p>iPhone 或 iPad 可在 Safari 共享菜单选择「添加到主屏幕」。建议先添加，再从桌面图标进入并导入地图。不同浏览器、域名和独立窗口的地图库可能相互独立。</p>
+  <p>同一快照的两个版本会放在同一张卡片上。选择「完整」或「轻量」后再打开、重命名或删除，只会操作选中的版本。</p>
+  <p>轻量 ZIP 保留基础道路、建筑高度、导航、路况和统计，省去完整分区、精细道路面和地形栅格。旧快照只显示实际拥有的数据。</p>
+  <p>有新版时关闭本站全部标签页再打开。<a href="./notices.txt">开源声明</a></p>
+  <button class="primary">知道了</button>
+</form></dialog>
+<dialog id="action"><form method="dialog"><h2></h2><p></p><input maxlength="96" aria-label="城市名称"><div><button value="cancel" type="button">取消</button><button value="ok" class="primary">确定</button></div></form></dialog>
+</body></html>

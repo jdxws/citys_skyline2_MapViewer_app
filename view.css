@@ -1,0 +1,3 @@
+#atlas-back{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));background:#fffefa;color:#174d40;text-decoration:none;font:600 14px/22px system-ui,sans-serif;box-shadow:0 4px 12px #142f2620;padding:10px 15px;border:1px solid #c2d6cc;border-radius:26px;z-index:21}
+@media(min-width:701px){body:has(.panel:not(.collapsed)) #atlas-back{left:385px}}
+@media(max-width:700px){#atlas-back{bottom:calc(18px + env(safe-area-inset-bottom));left:9px;font-size:13px;padding:9px 11px}}
