@@ -8,14 +8,25 @@
 <body>
 <header><div class="wrap bar">
   <div class="wordmark"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path fill="#2d8276" d="M1 23 18 33 35 23 18 14Z"/><path fill="#44b69c" stroke="#103936" stroke-width="2" d="M1 17 18 27 35 17 18 8Z"/><path fill="#91f4d8" stroke="#103936" stroke-width="2" d="M1 11 18 21 35 11 18 2Z"/></svg> SKYLENS <b>Atlas</b></div>
-  <span class="ready" id="ready" role="status">正在准备离线资源</span>
+  <span class="ready" id="ready" role="status">准备离线资源中，可先选文件</span>
   <button id="install" hidden>安装应用</button><button id="help">使用帮助</button>
 </div></header>
 <main class="wrap">
-  <section class="hero"><div><small>CITIES: SKYLINES II &nbsp; / &nbsp; 0.3.0-dev.1</small><h1>我的地图库</h1>
+  <section class="hero"><div><small>0.3.0-dev.1 &nbsp; / &nbsp; 网页修订 2</small><h1>我的地图库</h1>
   <p id="summary">在此设备上浏览城市快照</p></div>
-  <button class="primary" id="pick" disabled><span>＋</span> 导入地图</button>
-  <input id="file" type="file" hidden accept=".zip,application/zip,application/x-zip-compressed"></section>
+  <label class="primary picker" id="pick"><span aria-hidden="true">＋</span> 导入地图
+    <input id="file" type="file" aria-label="导入地图 ZIP">
+  </label></section>
+  <div id="boot" role="status">正在加载导入组件… 若长时间没有变化，请在系统浏览器中刷新此页。</div>
+  <div id="connection" role="status" hidden><span></span> <button type="button" id="retry">重新加载</button></div>
+  <details id="file-help">
+    <summary>没有弹出文件选择窗口？</summary>
+    <p>请用下方的系统控件选择手机里保存的地图 ZIP，无需解压。</p>
+    <input type="file" id="file-alt" aria-label="备用文件选择器">
+    <p>如果仍然无响应，在微信中点右上角「…」，选择「在浏览器打开」。也可以复制网址到手机自带浏览器或 Chrome。</p>
+    <button id="copy-link" type="button">复制网页地址</button>
+    <input id="page-url" type="text" readonly hidden aria-label="网页地址">
+  </details>
   <div id="notice" role="status" hidden></div>
   <section class="progress" hidden><div><b id="step"></b><button id="cancel">取消</button></div><progress max="100"></progress></section>
   <section id="tools" hidden><input type="search" placeholder="搜索城市或快照编号" aria-label="搜索城市或快照编号">

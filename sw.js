@@ -3,7 +3,7 @@
 importScripts('inflate.js','archive.js','library.js')
 const scope = self.registration.scope
 const prefix = 'atlas-shell:' + scope + ':'
-const version = prefix + '0fc0144882c9e22c7ff9'
+const version = prefix + '593a1fa31104ae71c176'
 const shell = ["LICENSE.txt","android-mobile.css","app.webmanifest","archive.js","assets/index-BQoudQmF.css","assets/index-D7ITdX9e.js","assets/land-use.worker-BT4UNl7y.js","assets/maplibre-gl-worker-Ceb832pW.js","assets/network-boundary-lod.worker.js","assets/routing.worker-B8mGiyHX.js","export/camera-controls.mjs","export/export-model.mjs","export/export-renderer.mjs","export/export-ui.mjs","export/export.css","export/metro-core.mjs","export/metro-worker.mjs","export/proj4.js","export/snapshot-3d.mjs","export/snapshot-buildings.mjs","export/snapshot-city-statistics.mjs","export/snapshot-economy.mjs","export/snapshot-roads-3d.mjs","export/snapshot-terrain.mjs","export/snapshot-traffic.mjs","home.css","home.js","icon-192.png","icon-512.png","import-worker.js","index.html","inflate.js","insights.css","insights.js","library.js","notices.txt","view.css","view.js","viewer.html","zoning-summary.worker.js"]
 self.addEventListener('install', e => e.waitUntil((async () => {
   const cache = await caches.open(version)
