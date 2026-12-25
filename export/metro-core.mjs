@@ -33,6 +33,34 @@ function mulberry32(seed) {
 }
 
 // ======================================================================= 1. 提取线路与站点
+// A vehicle often cycles back to its origin even on a regular out-and-back line.
+// Trace the unique links between named stops, keeping the return to a loop junction.
+function orderedMetro(p,byId) {
+  const ids=p.StopOrder
+  if(!Array.isArray(ids)||ids.length<2||ids.length>4096||
+    (Number.isFinite(p.Stop)&&ids.length!==p.Stop))return null
+  const names=ids.map(id=>byId.get(id)?.name)
+  if(names.some(name=>!name))return null
+  const graph=new Map(names.map(name=>[name,new Set()]))
+  for(let i=1;i<names.length+(p.Cyclic===true?1:0);i++){
+    const a=names[i-1], b=names[i%names.length]
+    if(a!==b){graph.get(a).add(b);graph.get(b).add(a)}
+  }
+  if(graph.size<2)return null
+  const ends=[...graph.keys()].filter(name=>graph.get(name).size===1)
+  const ring=!ends.length&&[...graph.values()].every(neighbors=>neighbors.size===2)
+  const sequence=[ends[0]??names[0]]
+  while(graph.get(sequence.at(-1)).size){
+    const here=sequence.at(-1), next=graph.get(here).values().next().value
+    graph.get(here).delete(next);graph.get(next).delete(here)
+    sequence.push(next)
+  }
+  // Highly branched routes have no single linear drawing. Retain the legacy fallback.
+  if([...graph.values()].some(neighbors=>neighbors.size))return null
+  if(ring&&sequence.at(-1)===sequence[0])sequence.pop()
+  return {sequence,isLoop:ring,returnTo:!ring&&sequence.indexOf(sequence.at(-1))<sequence.length-1}
+}
+
 export function buildNetwork(routesCollection, poiCollection) {
   const stopFeatures = poiCollection.features.filter(f => f.properties?.Category === 'StopSubway')
   if (!stopFeatures.length) throw new Error('快照里没有地铁站点（POI_Location 里没有 StopSubway）')
@@ -40,7 +68,9 @@ export function buildNetwork(routesCollection, poiCollection) {
   const kx = 111320 * Math.cos((lat0 * Math.PI) / 180)
   const ky = 110574
   const project = c => [c[0] * kx, c[1] * ky]
-  const stops = stopFeatures.map(f => ({ name: f.properties.Name, p: project(f.geometry.coordinates) }))
+  const stops = stopFeatures.map(f => ({ name: f.properties.Name, p: project(f.geometry.coordinates), id:f.properties.StopId }))
+  const byId=new Map()
+  for(const stop of stops)if(Number.isSafeInteger(stop.id)&&stop.id>=0)byId.set(stop.id,byId.has(stop.id)?null:stop)
 
   function nearestOnPolyline(poly, point) {
     let best = { distance: Infinity, along: 0 }
@@ -64,6 +94,12 @@ export function buildNetwork(routesCollection, poiCollection) {
   for (const feature of routesCollection.features) {
     const p = feature.properties
     if (p?.Transport !== 'Subway' || feature.geometry.type !== 'LineString') continue
+    const ordered=orderedMetro(p,byId)
+    if(ordered){
+      rawLines.push({ route:String(p.Route), name:p.Name, color:p.Color, ...ordered,
+        stopCount:p.StopOrder.length, consistent:true, ordered:true })
+      continue
+    }
     const poly = feature.geometry.coordinates.map(project)
     const hits = []
     for (const stop of stops) {
@@ -713,13 +749,13 @@ function placeLabels(network, pixelPositions, linePaths, obstacles, canvas) {
       for (let s = 0; s <= steps; s += 1) samples.push([a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps])
     }
   }
-  const candidatesFor = i => {
+  const candidatesFor = (i,offset=0) => {
     const [x, y] = pixelPositions[i]
-    const w = textWidth(stations[i].name, size) + 5
+    const w = Math.min(326,textWidth(stations[i].name, size)) + 5
     const r = stations[i].lines.length > 1 ? 11 : 6.5
-    const d = r + 9
+    const d = r + 9 + offset
     const h = size + 1
-    const make = (name, bx, by, anchor, cost) => ({ name, anchor, cost, box: [bx, by, bx + w, by + h], x: anchor === 'start' ? bx : anchor === 'end' ? bx + w : bx + w / 2, y: by + h - 3 })
+    const make = (name, bx, by, anchor, cost) => ({ name, anchor, cost:cost+offset*.42, offset, box: [bx, by, bx + w, by + h], x: anchor === 'start' ? bx : anchor === 'end' ? bx + w : bx + w / 2, y: by + h - 3 })
     const e = x + d
     const wl = x - d - w
     const c = x - w / 2
@@ -746,15 +782,18 @@ function placeLabels(network, pixelPositions, linePaths, obstacles, canvas) {
   }
   const order = stations.map((s, i) => i).sort((a, b) => stations[b].lines.length - stations[a].lines.length)
   const placed = new Array(stations.length).fill(null)
+  // Prefer a nearby label. If all close slots collide, use a short leader line.
+  const candidates=stations.map((_,i)=>candidatesFor(i))
   for (const i of order) {
     let best = null
-    for (const cand of candidatesFor(i)) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
+    for (const cand of candidates[i]) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
     placed[i] = best.cand
   }
   for (let pass = 0; pass < 4; pass += 1) {
     for (const i of order) {
       let best = null
-      for (const cand of candidatesFor(i)) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
+      for (const cand of candidates[i]) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
+      if(pass===0&&best.p>=26)candidates[i].push(...candidatesFor(i,19),...candidatesFor(i,36))
       placed[i] = best.cand
     }
   }
@@ -784,7 +823,8 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
   const xs = positions.map(p => p[0]), ys = positions.map(p => p[1])
   const left = Math.min(...xs), top = Math.min(...ys)
   const dx = (Math.max(...xs)-left)*U, dy = (Math.max(...ys)-top)*U
-  const width = Math.round(Math.max(dx + 250, 760))
+  const longest = Math.min(326,network.stations.reduce((max,s)=>Math.max(max,textWidth(s.name,20)),0))
+  const width = Math.round(Math.max(dx + Math.max(250,Math.min(360,longest+96)), 760))
   const bodyHeight = Math.round(Math.max(dy + 210, 315))
   const scale = Math.min(1.7,Math.max(1,width/1150))
   const header = title === false ? 0 : Math.round(103*scale)
@@ -822,7 +862,7 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
     }
     if (!line.isLoop) {
       place(path[0], path[1])
-      place(path[path.length - 1], path[path.length - 2])
+      if(!line.returnTo)place(path[path.length - 1], path[path.length - 2])
     } else {
       const cxm = mean(line.stations.map(s => pixel[s][0]))
       const cym = mean(line.stations.map(s => pixel[s][1]))
@@ -886,7 +926,7 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
   out.push('</g>')
 
   out.push('<g id="stations">')
-  const ends = new Set(network.lines.filter(line=>!line.isLoop).flatMap(line=>[line.stations[0],line.stations.at(-1)]))
+  const ends = new Set(network.lines.filter(line=>!line.isLoop).flatMap(line=>line.returnTo?[line.stations[0]]:[line.stations[0],line.stations.at(-1)]))
   network.stations.forEach((station,i)=>{
     const [x,y]=pixel[i]
     const c=colorFor(network.lines[station.lines[0]])
@@ -910,8 +950,15 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
     const l = labels[i]
     const weight = station.lines.length > 1 || ends.has(i) ? ' font-weight="700"' : ''
     const text = escapeXml(station.name)
-    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight} fill="none" stroke="${paper}" stroke-width="5" stroke-linejoin="round">${text}</text>`)
-    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight}>${text}</text>`)
+    if(l.offset){
+      const [x,y]=pixel[i], [x0,y0,x1,y1]=l.box
+      const tx=Math.min(x1,Math.max(x0,x)),ty=Math.min(y1,Math.max(y0,y))
+      const ratio=14/Math.max(14,Math.hypot(tx-x,ty-y))
+      out.push('<path d="M'+(x+(tx-x)*ratio)+' '+(y+(ty-y)*ratio)+' L'+tx+' '+ty+'" stroke="'+muted+'" stroke-width="1.4" fill="none"/>')
+    }
+    const lengthAttr=fit(station.name,19,320)
+    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight}${lengthAttr} fill="none" stroke="${paper}" stroke-width="5" stroke-linejoin="round">${text}</text>`)
+    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight}${lengthAttr}>${text}</text>`)
   })
   out.push('</g>')
 
@@ -924,13 +971,13 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
       const x=30+i%cols*cell, y=38+Math.floor(i/cols)*65
       const c=colorFor(line), badge=String(line.badge)
       const name=line.displayName || badge
-      const ends=line.isLoop ? '环线 · '+network.stations[line.stations[0]].name : stationsLabel(network,line)
+      const ends=line.isLoop ? '环线 · '+network.stations[line.stations[0]].name : stationsLabel(network,line)+(line.returnTo?' · 环段':'')
       out.push(`<g transform="translate(${x} ${y})">
         <rect x="0" y="-17" rx="9" width="54" height="34" fill="${c}"/>
         <text x="27" y="6" text-anchor="middle" font-size="17" font-weight="700" fill="${isLight(c)?'#102332':'white'}"${fit(badge,17,45)}>${escapeXml(badge)}</text>
         <text x="67" y="-2" font-size="17" fill="${ink}" font-weight="700"${fit(name,17,cell-160)}>${escapeXml(name)}</text>
         <text x="67" y="19" font-size="14" fill="${muted}"${fit(ends,14,cell-90)}>${escapeXml(ends)}</text>
-        <text x="${cell-20}" y="-2" font-size="14" text-anchor="end" fill="${muted}">${line.stations.length} 站</text></g>`)
+        <text x="${cell-20}" y="-2" font-size="14" text-anchor="end" fill="${muted}">${new Set(line.stations).size} 站</text></g>`)
     })
     out.push(`<g transform="translate(30 ${rows*65+40})" font-size="14" fill="${muted}">
       <circle cx="10" cy="0" r="9" fill="${paper}" stroke="${ink}" stroke-width="3"/><circle cx="10" cy="0" r="3" fill="${ink}"/>

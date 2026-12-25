@@ -1,3 +1,4 @@
+import { sizeFor, changeBackground, printLayout, decorateMap, verifyBounds } from './print-layout.mjs'
 import { exportStyle, validateSize, routeKey, metroFrame } from './export-model.mjs'
 
 // The mesh uses "pathways" while the layer picker and 2D styles use "paths".
@@ -35,18 +36,24 @@ async function waitForMapStyle(map, signal, progress) {
 
 export async function renderMap(options, { signal, progress = () => {} } = {}) {
   const size = validateSize(options.size)
+  const { width, height } = sizeFor(size,options.aspect,options.ratio)
+  if(options.extent==='region')verifyBounds(options.bounds)
   const live = window.skylensMap
   if (!live) throw new Error('请等地图加载完成后再导出')
   if (signal?.aborted) throw abortError()
+  if(options.groups.includes('buildings')||options.groups.includes('labels')||options.groups.includes('pois'))await window.atlasScene?.buildings()
   await waitForMapStyle(live, signal, progress)
   const { root } = await snapshotSession()
   const rawStyle = window.skylens3DRoads?.readStyleSafely ? window.skylens3DRoads.readStyleSafely(live) : live.getStyle()
   const style = exportStyle(rawStyle, options, root)
+  changeBackground(style,options.paper,options.paperColor)
+  let legendLines=[]
   if (options.routeKeys.length) {
     // Read selected routes directly: transport layers may not yet have been opened in the viewer.
     const routes = await readSnapshot(root, 'GeoJSON/Route_Centerline.json', signal)
     const keys = new Set(options.routeKeys)
     const selected = { type: 'FeatureCollection', features: routes.features.filter(f => keys.has(routeKey(f.properties)) && f.geometry?.type === 'LineString') }
+    legendLines=[...new Map(selected.features.map(f=>[routeKey(f.properties),f])).values()]
     style.layers = style.layers.filter(layer => !/^transport-.*-route$/.test(layer.id))
     delete style.sources.route
     style.sources['export-routes'] = { type: 'geojson', data: selected }
@@ -55,18 +62,19 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
         'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.4, 15, 6, 19, 9], 'line-opacity': .95 } })
   }
   if (!style.layers.some(layer => layer.type !== 'background')) throw new Error('请至少选择一个图层或一条线路')
+  const plan=printLayout(options,legendLines,width,height)
   const host = document.createElement('div')
-  Object.assign(host.style, { position: 'fixed', left: '-20000px', top: '0', width: `${size}px`, height: `${size}px`, pointerEvents: 'none' })
+  Object.assign(host.style, { position: 'fixed', left: '-20000px', top: '0', width: `${width}px`, height: `${height}px`, pointerEvents: 'none' })
   document.body.append(host)
   let map
   try {
     progress('正在准备独立导出画布…')
-    const viewSize = Math.max(live.getCanvas().clientWidth, live.getCanvas().clientHeight)
-    const zoom = options.perspective && viewSize ? live.getZoom() + Math.log2(size / viewSize) : live.getZoom()
+    const factor = Math.min(width/live.getCanvas().clientWidth, height/live.getCanvas().clientHeight)
+    const zoom = options.perspective && Number.isFinite(factor) ? live.getZoom() + Math.log2(factor) : live.getZoom()
     map = new live.constructor({ container: host, style, interactive: false, attributionControl: false,
       center: live.getCenter(), zoom, bearing: options.perspective ? live.getBearing() : 0,
       pitch: options.perspective ? live.getPitch() : 0, pixelRatio: 1,
-      maxCanvasSize: [size, size], canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true } })
+      maxCanvasSize: [size, size], canvasContextAttributes: { alpha: true, preserveDrawingBuffer: true, antialias: size<=4096 } })
     const canvas = map.getCanvas()
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
     if (gl && size > Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))) throw new Error('设备不支持此分辨率，请选择更小的尺寸')
@@ -99,7 +107,7 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
               }
             }
           }
-          let bounds = live.getBounds()
+          let bounds = options.extent==='region'?options.bounds:live.getBounds()
           if (options.extent === 'city') {
             const manifest = await readSnapshot(root, 'manifest.json', signal)
             const b = manifest.files?.['Network_Centerline.json']?.bounds
@@ -107,40 +115,26 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
             bounds = [[b[0], b[1]], [b[2], b[3]]]
           }
           progress('正在渲染图层和线路…')
-          if (!options.perspective) map.fitBounds(bounds, { padding: Math.round(size * .035), duration: 0 })
+          if (!options.perspective) map.fitBounds(bounds, { padding: plan.padding, duration: 0 })
           map.once('idle', () => finish())
           map.triggerRepaint()
         } catch (error) { finish(error) }
       })
     })
     if (signal?.aborted) throw abortError()
-    if (canvas.width !== size || canvas.height !== size) throw new Error('设备限制了导出画布尺寸，请降低分辨率')
+    if (canvas.width !== width || canvas.height !== height) throw new Error('设备限制了导出画布尺寸，请降低分辨率')
     // Read in the render callback so it also works with devices that discard frame buffers.
     const output = document.createElement('canvas')
-    output.width = output.height = size
+    output.width = width; output.height = height
     const ctx = output.getContext('2d')
+    if(!ctx)throw new Error('设备无法分配画布，请降低分辨率')
     await new Promise(resolve => { map.once('render', () => { ctx.drawImage(canvas, 0, 0); resolve() }); map.triggerRepaint() })
-    if (options.legend && options.routeKeys.length) {
-      const routes = await readSnapshot(root, 'GeoJSON/Route_Centerline.json', signal)
-      const keys = new Set(options.routeKeys)
-      const lines = routes.features.filter(f => keys.has(routeKey(f.properties)))
-      const font = Math.max(12, Math.round(size / 110)), row = font * 1.8, maxRows = Math.floor((size * .8) / row)
-      const columns = Math.max(1, Math.ceil(lines.length / maxRows)), width = Math.min(size * .9, columns * font * 20)
-      ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillRect(size * .04, size * .04, width, Math.min(maxRows, lines.length) * row + font)
-      ctx.font = `${font}px "Microsoft YaHei", sans-serif`; ctx.textBaseline = 'middle'
-      lines.forEach((f, index) => {
-        const col = Math.floor(index / maxRows), r = index % maxRows
-        const x = size * .04 + font + col * width / columns, y = size * .04 + font + r * row
-        ctx.fillStyle = /^#[0-9a-f]{6}$/i.test(f.properties.Color) ? f.properties.Color : '#006dff'
-        ctx.fillRect(x, y - 2, font * 2, 4); ctx.fillStyle = '#263b35'
-        ctx.fillText(f.properties.Name || String(f.properties.Route), x + font * 2.6, y, width / columns - font * 4)
-      })
-    }
+    decorateMap(ctx,map,plan,options)
     progress('正在编码 PNG…')
     const blob = await pngBlob(output)
     output.width = output.height = 0
     if (signal?.aborted) throw abortError()
-    return { blob, mime: 'image/png', extension: 'png', width: size, height: size, warnings: [] }
+    return { blob, mime: 'image/png', extension: 'png', width, height, warnings: [] }
   } finally { map?.remove(); host.remove() }
 }
 

@@ -2,7 +2,11 @@
 importScripts('inflate.js','archive.js','library.js')
 onmessage = async ({data:file}) => {
   try {
-    const result = await AtlasZip.inspect(file,(key,at,count,checked,total) => postMessage({key,at,count,checked,total}))
+    // Limited storage environments (including ephemeral Windows WebKit)
+    // may accept IDB writes but never commit Blob values. Fall back to bytes.
+    const binary = typeof navigator.storage?.estimate !== 'function'
+    const result = await AtlasZip.inspect(file,(key,at,count,checked,total) =>
+      postMessage({key,at,count,checked,total}), {binary})
     const {id,bytes} = result.meta
     if (await AtlasDB.get(id)) { postMessage({duplicate:id}); return }
     const space = await navigator.storage?.estimate?.().catch(() => null)

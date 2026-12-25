@@ -1,3 +1,5 @@
+import { pickExtent } from './print-picker.mjs'
+import { sizeFor, exportLimit } from './print-layout.mjs'
 import { GROUPS, routeKey, isSubway, validateSize } from './export-model.mjs'
 import { snapshotSession, readSnapshot, renderMap, renderMetro, saveExport } from './export-renderer.mjs'
 
@@ -54,12 +56,28 @@ async function openExport() {
         <label>长边像素<select name="preset"><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option><option value="custom">自定义</option></select></label>
         <label data-custom hidden>边长（像素）<input name="size" type="number" min="256" max="8192" step="1" value="2048"></label>
       </div>
-      <div data-map><label>导出范围<select name="extent"><option value="view">当前视野（完整包含）</option><option value="city">全城道路范围</option><option value="3d">当前 3D 视角</option></select></label>
-      <fieldset><legend>地图图层</legend><div class="sk-export-checks" data-groups></div></fieldset></div>
+      <div data-map>
+        <label>导出范围<select name="extent"><option value="view">当前视野（完整包含）</option><option value="region">框选矩形区域</option><option value="city">全城道路范围</option><option value="3d">当前 3D 视角</option></select></label>
+        <div data-selection hidden><button type="button" data-action="crop">在地图上框选</button><p class="sk-export-hint" data-area></p></div>
+        <label>画布比例<select name="mapAspect"><option value="square">1:1 · 正方形</option><option>4:3</option><option>16:9</option><option>9:16</option><option value="a4">A4 · 竖版</option><option value="a4-wide">A4 · 横版</option><option value="custom">自定义宽高比</option></select></label>
+        <div data-ratio hidden><input name="ratioW" type="number" value="5" min="1" step="any" aria-label="宽度比例"> × <input name="ratioH" type="number" value="4" min="1" step="any" aria-label="高度比例"></div>
+        <p class="sk-export-hint" data-pixels></p>
+        <label>地图标题<input name="mapTitle" type="text" placeholder="可填写城市名称" maxlength="60"></label>
+        <label>背景<select name="paper"><option value="original">沿用当前底色</option><option value="color">自定义颜色</option><option value="clear">透明 PNG</option></select></label>
+        <label data-color hidden>选择底色 <input type="color" name="paperColor" value="#f4efe1"></label>
+        <p class="sk-export-hint" data-clear hidden>透明仅移除地图底色。需要镂空时，可同时关闭地形、水体等填充图层。</p>
+        <div class="sk-export-checks">
+          <label class="sk-export-check"><input type="checkbox" name="north">指北针</label>
+          <label class="sk-export-check"><input type="checkbox" name="scale">比例尺</label>
+          <label class="sk-export-check"><input type="checkbox" name="mapLegend">地图图例</label>
+          <label class="sk-export-check"><input type="checkbox" name="timestamp">导出时间</label>
+        </div>
+        <fieldset><legend>地图图层</legend><div class="sk-export-checks" data-groups></div></fieldset>
+      </div>
       <div data-metro hidden>
       <label>图名<input type="text" name="metroTitle" maxlength="40" placeholder="轨道交通示意图"></label>
       <label>图面风格<select name="metroTheme"><option value="paper">晴昼 · 浅色</option><option value="night">夜行 · 深色</option></select></label>
-      <label>画布比例<select name="aspect"><option value="auto">适应线路图</option><option value="square">正方形</option></select></label>
+      <label>画布比例<select name="aspect"><option value="auto">适应线路图</option><option value="square">1:1 · 正方形</option><option>4:3</option><option>16:9</option><option>9:16</option><option value="a4">A4 · 竖版</option><option value="a4-wide">A4 · 横版</option></select></label>
       <label>文件格式<select name="format"><option value="png">PNG 图片</option><option value="svg">SVG 矢量图</option></select></label>
       <label>布局质量<select name="quality"><option value="standard">标准（更快）</option><option value="detailed">精细</option></select></label>
       <label>布局种子<input name="seed" type="number" min="0" max="4294967295" step="1" value="1"></label>
@@ -68,7 +86,7 @@ async function openExport() {
       <p class="sk-export-hint">同名站会合并。示意图不按实际比例绘制，点击预览可放大查看。</p></div>
       <fieldset><legend>导出线路</legend><div class="sk-export-line-actions"><button type="button" data-action="all">全选</button><button type="button" data-action="none">全不选</button></div><div data-routes class="sk-export-routes">正在读取线路…</div></fieldset>
       <label class="sk-export-check"><input name="legend" type="checkbox" checked>显示线路图例</label>
-      <p class="sk-export-hint">尺寸为实际输出像素。手机建议 1024 或 2048；高分辨率需要更多内存。可关闭面板调整地图后重新预览。</p>
+      <p class="sk-export-hint" data-limit></p>
     </form><section class="sk-export-preview" aria-label="导出预览"><div class="sk-export-empty">生成预览后，可检查图片并保存。</div><img hidden alt="即将保存的导出图片"><p data-status role="status" aria-live="polite"></p></section></div>
     <footer><button type="button" data-action="cancel" hidden>取消生成</button><button type="button" data-action="generate" class="sk-export-primary">生成预览</button><button type="button" data-action="save" disabled>保存图片…</button></footer>`
   document.body.append(dialog); current = dialog
@@ -81,6 +99,43 @@ async function openExport() {
   const clearPreview = () => { result = null; button('save').disabled = true; img.hidden = true; img.removeAttribute('src'); if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null; dialog.querySelector('.sk-export-empty').hidden = false }
   const busy = value => { button('generate').disabled = value || loading; button('save').disabled = value || !result; button('cancel').hidden = !value; for (const input of form.querySelectorAll('input,select,button')) input.disabled = value }
   const close = () => { if (saving) return; controller?.abort(); clearPreview(); dialog.close(); dialog.remove(); current = null; trigger.focus() }
+  let selectedBounds
+  const ratio=()=>Number(field('ratioW').value)/Number(field('ratioH').value)
+  const isMetro=()=>field('kind').value==='metro'
+  function limit(){
+    return exportLimit({mobile:!!window.SkylensFiles||matchMedia('(pointer:coarse)').matches,
+      memory:navigator.deviceMemory,svg:isMetro()&&field('format').value==='svg'})
+  }
+  function syncForm(){
+    const update=(name,show)=>{dialog.querySelector('[data-'+name+']').hidden=!show}
+    update('selection',field('extent').value==='region')
+    update('ratio',field('mapAspect').value==='custom')
+    update('color',field('paper').value==='color')
+    update('clear',field('paper').value==='clear')
+    const max=limit()
+    field('size').max=max
+    for(const opt of field('preset').options)opt.disabled=Number(opt.value)>max
+    if(Number(field('preset').value)>max){
+      field('preset').value=String(max)
+      field('size').value=String(max)
+    }
+    const readout=dialog.querySelector('[data-pixels]')
+    try{
+      const {width,height}=sizeFor(validateSize(field('size').value,max),field('mapAspect').value,ratio())
+      readout.textContent=width+' × '+height+' px · PNG'
+    }catch(error){readout.textContent=error.message}
+    dialog.querySelector('[data-limit]').textContent=max===8192?'尺寸按长边计算。大图需要更多内存，建议先用 1024 或 2048 预览。':'此设备的 PNG 长边上限为 '+max+' px。大城市建议先选 1024 或 2048，地铁矢量图可选 SVG。'
+  }
+  button('crop').onclick=()=>{
+    pickExtent(window.skylensMap,dialog,bounds=>{
+      if(!bounds)return
+      selectedBounds=bounds
+      button('crop').textContent='重新框选'
+      dialog.querySelector('[data-area]').textContent='已选区域 · 以正北朝上完整包含所选范围'
+      clearPreview();message('范围已更新，请生成预览。')
+    })
+  }
+  syncForm()
   button('close').onclick = close
   dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
   button('cancel').onclick = () => controller?.abort()
@@ -118,6 +173,7 @@ async function openExport() {
       dialog.querySelector('[data-custom]').hidden = field('preset').value !== 'custom'
       if (field('preset').value !== 'custom') field('size').value = field('preset').value
     }
+    syncForm()
     clearPreview(); message('选项已更新，请重新生成预览。')
   })
   img.onclick = () => {
@@ -129,21 +185,25 @@ async function openExport() {
       frame.scrollTop = (frame.scrollHeight - frame.clientHeight) / 2
     }
   }
-  form.addEventListener('input', () => { img.classList.remove('sk-metro-zoom'); clearPreview() })
+  form.addEventListener('input', () => { syncForm(); img.classList.remove('sk-metro-zoom'); clearPreview() })
   button('generate').onclick = async () => {
     controller = new AbortController(); clearPreview(); busy(true)
     try {
-      const options = { size: validateSize(field('size').value), extent: field('extent').value,
+      const options = { size: validateSize(field('size').value,limit()), extent: field('extent').value,
+        ratio: ratio(), bounds: selectedBounds, mapTitle: field('mapTitle').value.trim(),
+        paper: field('paper').value, paperColor: field('paperColor').value, north: field('north').checked,
+        scale: field('scale').checked, timestamp: field('timestamp').checked, mapLegend: field('mapLegend').checked,
         perspective: field('extent').value === '3d', format: field('format').value,
-        background: field('metroBackground').checked, title: field('metroTitle').value.trim(), theme: field('metroTheme').value, aspect: field('aspect').value,
+        background: field('metroBackground').checked, title: field('metroTitle').value.trim(), theme: field('metroTheme').value, aspect: isMetro()?field('aspect').value:field('mapAspect').value,
         quality: field('quality').value, seed: Number(field('seed').value), labels: field('labels').checked, legend: field('legend').checked,
         groups: [...form.querySelectorAll('[name="groups"]:checked')].map(n => n.value), routeKeys: [...form.querySelectorAll('[name="routes"]:checked')].map(n => n.value) }
-      if (!Number.isInteger(options.seed) || options.seed < 0 || options.seed > 4294967295) throw new Error('布局种子须为 0–4294967295 的整数')
+      if (isMetro() && (!Number.isInteger(options.seed) || options.seed < 0 || options.seed > 4294967295)) throw new Error('布局种子须为 0–4294967295 的整数')
       result = await (field('kind').value === 'metro' ? renderMetro : renderMap)(options, { signal: controller.signal, progress: message })
       if (!dialog.isConnected) return
+      img.classList.toggle('sk-alpha',!isMetro()&&options.paper==='clear')
       previewUrl = URL.createObjectURL(result.blob); img.src = previewUrl; img.hidden = false
       img.classList.remove('sk-metro-zoom')
-      if (window.matchMedia('(max-width: 700px)').matches) img.onload = () => img.scrollIntoView({block:'center'})
+      img.onload = () => { if(result)img.scrollIntoView({block:'nearest'}) }
       dialog.querySelector('.sk-export-empty').hidden = true
       message(`${result.width} × ${result.height} · ${(result.blob.size / 1048576).toFixed(2)} MB${result.warnings.length ? '\n' + result.warnings.join('\n') : '\n预览即为将要保存的图片。'}`)
     } catch (error) { message(error.name === 'AbortError' ? '已取消生成。' : `导出失败：${error.message}`) }
@@ -152,7 +212,7 @@ async function openExport() {
   button('save').onclick = async () => {
     if (!result || saving) return
     saving = true; busy(true); button('cancel').hidden = true; message('请选择保存位置…')
-    try { const response = await saveExport(result, `SKYLENS-${field('kind').value}-${result.width}.${result.extension}`); message(response.canceled ? '已取消保存，可以重新选择位置。' : '图片已保存。') }
+    try { const response = await saveExport(result, `SKYLENS-Atlas-${field('kind').value}-${result.width}.${result.extension}`); message(response.canceled ? '已取消保存，可以重新选择位置。' : '图片已保存。') }
     catch (error) { message(`保存失败：${error.message}`) }
     finally { saving = false; busy(false) }
   }

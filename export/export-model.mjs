@@ -1,3 +1,5 @@
+import { sizeFor } from './print-layout.mjs'
+
 export const GROUPS = ['terrain', 'water', 'parks', 'buildings', 'roads', 'traffic', 'tracks', 'paths', 'waterways', 'districts', 'pois', 'stops', 'labels']
 export const routeKey = p => `${p.Transport ?? ''}|${p.Route ?? ''}|${p.Name ?? ''}`
 export const isSubway = feature => feature.properties?.Transport === 'Subway' && feature.geometry?.type === 'LineString'
@@ -108,9 +110,10 @@ export function metroFrame(svg, size, { labels = true, legend = true, aspect = '
       svg = svg.slice(0,at) + '</svg>'
     }
   }
-  const ratio = aspect === 'auto' ? bounds[2]/bounds[3] : 1
-  const width = Math.max(1,Math.round(size*Math.min(1,ratio)))
-  const height = Math.max(1,Math.round(size*Math.min(1,1/ratio)))
+  const ratio=bounds[2]/bounds[3]
+  const {width,height}=aspect==='auto'
+    ? {width:Math.max(1,Math.round(size*Math.min(1,ratio))),height:Math.max(1,Math.round(size*Math.min(1,1/ratio)))}
+    : sizeFor(size,aspect)
   const background = theme === 'night' ? '#102332' : '#fcfcf8'
   const font = svg.match(/font-family="[^"]*"/)?.[0] || 'font-family="sans-serif"'
   const content = svg.slice(svg.indexOf('>')+1,svg.lastIndexOf('</svg>'))

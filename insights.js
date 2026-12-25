@@ -198,6 +198,8 @@
   }
 
   function render(panel, districts, zoningUrl, zoningSummary = cachedZoningSummary) {
+    const stats = cachedSummary?.economyModule?.indicators?.({...cachedSummary,districts})
+    const labels = stats && cachedSummary.economyModule.populationText(stats,document.documentElement.lang||'en')
     const residents = districts.map(district => numeric(district, 'Resident_Male') + numeric(district, 'Resident_Female'))
     const totalResidents = residents.reduce((total, value) => total + value, 0)
     const totalMale = sum(districts, 'Resident_Male')
@@ -211,7 +213,7 @@
     const weightedWage = totalLabor > 0
       ? districts.reduce((total, district) => total + numeric(district, 'Wage') * numeric(district, 'Labor'), 0) / totalLabor
       : null
-    const weightedAge = totalResidents > 0
+    const weightedAge = stats ? stats.districtAge : totalResidents > 0
       ? districts.reduce((total, district) => total + numeric(district, 'Age') * (numeric(district, 'Resident_Male') + numeric(district, 'Resident_Female')), 0) / totalResidents
       : null
     const citySexRatio = totalFemale > 0 ? totalMale / totalFemale * 100 : null
@@ -242,8 +244,10 @@
     const grid = document.createElement('div')
     grid.className = 'skylens-insights-grid'
     grid.append(
-      metric(t('Residents'), display(totalResidents)),
-      metric(t('Average age'), weightedAge === null ? '—' : precise(weightedAge)),
+      ...(Number.isFinite(stats?.population) ? [metric(labels.pop,display(stats.population))] : []),
+      metric(labels?.mapped || t('Residents'), stats && stats.residents == null ? '—' : display(totalResidents)),
+      ...(Number.isFinite(stats?.gdpPerCapita) ? [metric(labels.perCapita,precise(stats.gdpPerCapita))] : []),
+      metric(labels?.age || t('Average age'), weightedAge === null ? '—' : precise(weightedAge)),
       metric(t('Sex ratio (M/F)'), citySexRatio === null ? '—' : precise(citySexRatio)),
       metric(t('Employees'), display(totalEmployees)),
       metric(t('Households'), display(totalHouseholds)),
@@ -253,14 +257,20 @@
       metric(t('Wage · labor-weighted field'), weightedWage === null ? '—' : precise(weightedWage)),
       metric(t('Area · km²'), precise(sum(districts, 'Area') / 1_000_000)),
       ...(profits ? [metric(t('Profit per resident · derived'), totalResidents > 0 ? precise(profits.total / totalResidents) : '—')] : []),
-      metric(t('Residents / km² · derived'), totalAreaKm2 > 0 ? precise(totalResidents / totalAreaKm2) : '—'),
+      metric(labels?.density || t('Residents / km² · derived'), stats ? (stats.districtDensity == null ? '—' : precise(stats.districtDensity)) : totalAreaKm2 > 0 ? precise(totalResidents / totalAreaKm2) : '—'),
       metric(t('Residents per household · derived'), totalHouseholds > 0 ? precise(totalResidents / totalHouseholds) : '—'),
       metric(t('Employees / residents · derived'), totalResidents > 0 ? `${precise(totalEmployees / totalResidents * 100)}%` : '—'),
       metric(t('Companies / 1,000 residents · derived'), totalResidents > 0 ? precise(totalCompanies / totalResidents * 1000) : '—'),
     )
     fragment.append(grid)
+    if (labels?.description) {
+      const explanation = document.createElement('p')
+      explanation.className = 'skylens-insights-note'
+      explanation.textContent = labels.description
+      fragment.append(explanation)
+    }
     if (cachedSummary?.cityStatistics) fragment.append(cachedSummary.economyModule.renderCityStatistics(cachedSummary.cityStatistics, document.documentElement.lang || 'en'))
-    if (cachedSummary?.economy) fragment.append(cachedSummary.economyModule.renderEconomy(cachedSummary.economy, document.documentElement.lang || 'en'))
+    if (cachedSummary?.economy) fragment.append(cachedSummary.economyModule.renderEconomy(cachedSummary.economy, document.documentElement.lang || 'en', stats))
 
     const section = document.createElement('h3')
     section.className = 'skylens-insights-section'
@@ -362,6 +372,9 @@
     }
     fragment.append(legend)
     panel.replaceChildren(fragment)
+    import('./export/atlas-dashboard.mjs').then(({dashboard})=>{
+      if (heading.isConnected) dashboard(panel,cachedSummary)
+    }).catch(error=>console.warn('Dashboard unavailable',error))
   }
 
   function start() {
@@ -437,7 +450,7 @@
       }))
       try {
         const summary = await pending
-        if (!summary.districts.length) throw new Error(t('No district records in this snapshot.'))
+
         cachedSummary = summary
         cachedZoningSummary = summary.zoningSummary ?? null
         render(panel, summary.districts, summary.zoningUrl)

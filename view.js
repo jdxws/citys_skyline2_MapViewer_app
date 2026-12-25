@@ -7,7 +7,7 @@ back.textContent = '‹ 地图库'
 document.body.append(back)
 const cityInfo = AtlasDB.get(cityId || '').then(city => {
   if (!city || !navigator.serviceWorker?.controller) { location.replace('./'); return }
-  document.title = city.name+' · SKYLENS Atlas'
+  document.title = city.name+' · SKYLENS Atlas Web'
   if (city.lite) document.documentElement.classList.add('atlas-lite')
   return city
 })

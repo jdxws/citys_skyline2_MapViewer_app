@@ -71,7 +71,9 @@ globalThis.AtlasZip = (() => {
     return entries
   }
   function decode(entry, onBytes) {
-    let stream = entry.blob.stream()
+    // Legacy libraries use Blob. A binary record stores exactly the same
+    // compressed bytes and avoids hanging Blob transactions on some WebKit ports.
+    let stream = (entry.blob instanceof ArrayBuffer ? new Blob([entry.blob]) : entry.blob).stream()
     if (entry.method === 8) {
       try { stream = stream.pipeThrough(new DecompressionStream('deflate-raw')) }
       catch {
@@ -103,7 +105,7 @@ globalThis.AtlasZip = (() => {
       }
     }))
   }
-  async function inspect(file, progress = () => {}) {
+  async function inspect(file, progress = () => {}, {binary=false} = {}) {
     const entries = await directory(file)
     let manifest
     try { manifest = await new Response(decode(entries.get('manifest.json'))).json() }
@@ -122,8 +124,9 @@ globalThis.AtlasZip = (() => {
     for (const [key,item] of entries) {
       const report = offset => progress(key,payload.length,entries.size,checked+offset,total)
       report(0)
-      // An owned Blob survives removal of the original file on the phone.
-      const blob = new Blob([await item.blob.arrayBuffer()])
+      // Detach the compressed payload from the file selected on the phone.
+      const buffer = await item.blob.arrayBuffer()
+      const blob = binary ? buffer : new Blob([buffer])
       const owned = {...item,blob}
       // The manifest was decoded above. Check every other retained entry
       // before committing, including large optional layers. Stream and discard
@@ -139,7 +142,7 @@ globalThis.AtlasZip = (() => {
       }
       report(item.size)
       checked += item.size
-      bytes += blob.size
+      bytes += buffer.byteLength
       payload.push([key,owned])
     }
     const files = manifest.files || {}

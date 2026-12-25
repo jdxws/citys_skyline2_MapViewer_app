@@ -1,3 +1,4 @@
+import { installAtlas } from './atlas-tools.mjs'
 import { installTraffic } from './snapshot-traffic.mjs'
 import { snapshotSession, readSnapshot } from './export-renderer.mjs'
 import { createDemSource, elevationColors, readTerrainTiff } from './snapshot-terrain.mjs'
@@ -107,6 +108,7 @@ async function init(map) {
   const dock = ensureDock()
   const traffic = makeDockButton('sk-traffic-trigger', '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h14v-3l-2-5H5l-2 5v3Zm2 0v2m10-2v2M4 9h12M6 11h1m6 0h1"/></svg>')
   installTraffic(map, root, manifest, traffic, dock, readSnapshot)
+  installAtlas(map,dock,{root,manifest,snapshotId})
   if (!hasTerrain && !hasBuildings) return
   const viewControl = makeDockButton('sk-3d-trigger', ICON_3D)
   const terrainControl = makeDockButton('sk-terrain-trigger', ICON_TERRAIN)
@@ -185,6 +187,7 @@ async function init(map) {
   async function loadAssets() {
     const buildings = async () => {
       if (!hasBuildings) return null
+      await window.atlasScene?.buildings()
       const source = map.getSource('buildings')
       const current = await source?.getData?.()
       const [footprints, heights] = await Promise.all([
@@ -195,12 +198,16 @@ async function init(map) {
       return matched.features.length ? matched : null
     }
     const network = async () => {
+      if (!hasTerrain || window.atlasPrefs?.mode === 'smooth') return null
       const source = map.getSource('network')
       const current = await source?.getData?.()
       if (current?.type === 'FeatureCollection') return current
       return readSnapshot(root, 'GeoJSON/Network_Centerline.json')
     }
-    const results = await Promise.allSettled([loadTerrain(), buildings(), network()])
+    const flat = window.atlasPrefs?.mode === 'smooth' && hasBuildings && !relief
+    const results = await Promise.allSettled([flat ? null : loadTerrain(), buildings(), network()])
+    if (flat && (results[1].status === 'rejected' || !results[1].value) && hasTerrain)
+      results[0] = (await Promise.allSettled([loadTerrain()]))[0]
     const errors = results.slice(0, 2).filter(r => r.status === 'rejected').map(r => r.reason.message)
     if (errors.length) assetPromise = null
     const terrain = results[0].status === 'fulfilled' ? results[0].value : null
@@ -409,6 +416,15 @@ async function init(map) {
     }
   }
 
+  function releaseAssets() {
+    if (active || button.disabled || terrainButton.disabled || window.atlasPrefs?.mode === 'quality') return
+    assetPromise = loadedAssets = highDetailRoads3D = null
+    if (!relief && window.atlasPrefs?.mode === 'smooth' && terrainPromise) {
+      terrainPromise = null
+      window.skylensRegisterProtocol?.('skylens-dem',undefined)
+    }
+  }
+  window.addEventListener('atlas:performance',releaseAssets)
   function disable() {
     roadMountSeq++
     if (map.getLayer(road3DId)) map.removeLayer(road3DId)
@@ -476,7 +492,7 @@ async function init(map) {
     } catch (error) {
       status.textContent = error.message
       status.hidden = false
-    } finally { terrainButton.disabled = button.disabled = false }
+    } finally { terrainButton.disabled = button.disabled = false; releaseAssets() }
   })
 
   button.addEventListener('click', async () => {
@@ -505,7 +521,7 @@ async function init(map) {
       map.dragRotate?.enable()
       map.touchPitch?.enable()
       apply3DAtmosphere()
-      if (terrain) {
+      if (terrain && (window.atlasPrefs?.mode !== 'smooth' || !buildings || relief)) {
         map.addSource(terrainId, terrain.dem)
         map.setTerrain({ source: terrainId, exaggeration: 1 })
         hideFlat3DTunnels()
@@ -546,7 +562,7 @@ async function init(map) {
       if (camera) map.jumpTo(camera)
       status.hidden = false
       status.textContent = error.message
-    } finally { button.disabled = terrainButton.disabled = false }
+    } finally { button.disabled = terrainButton.disabled = false; releaseAssets() }
   })
 }
 

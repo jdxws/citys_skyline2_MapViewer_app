@@ -1,6 +1,6 @@
 {
-  "name": "SKYLENS Atlas",
-  "short_name": "Atlas",
+  "name": "SKYLENS Atlas Web",
+  "short_name": "SKYLENS Atlas",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

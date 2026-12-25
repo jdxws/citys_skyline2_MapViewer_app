@@ -27,9 +27,11 @@ function action(city,remove) {
   dialog.querySelector('[value=cancel]').onclick = () => dialog.close()
   dialog.onclose = async () => {
     if (dialog.returnValue !== 'ok') return
-    if (remove) await AtlasDB.remove(city.id)
-    else if (input.value.trim()) await AtlasDB.update(city.id,{name:input.value.trim()})
-    await render()
+    try {
+      if (remove) await AtlasDB.remove(city.id)
+      else if (input.value.trim()) await AtlasDB.update(city.id,{name:input.value.trim()})
+      await render()
+    } catch { notice('操作未完成，请检查浏览器的存储权限后重试。',true) }
   }
   dialog.showModal()
   if (!remove) input.select()
