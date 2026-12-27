@@ -100,6 +100,7 @@ export async function renderMap(options, { signal, progress = () => {} } = {}) {
               const roadLayer = window.skylens3DRoads.createLayer({
                 id: 'skylens-3d-roads',
                 visibilityCheck: group => enabledGroups.has(group),
+                theme: document.documentElement.dataset.atlasTheme || 'standard',
               })
               if (roadLayer) {
                 const firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id

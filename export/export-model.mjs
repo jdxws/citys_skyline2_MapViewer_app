@@ -14,6 +14,7 @@ export function layerGroup(layer) {
   const id = layer.id
   if (id.startsWith('skylens-traffic-')) return 'traffic'
   if (id === 'skylens-topography') return 'terrain'
+  if (id.startsWith('skylens-choropleth-')) return 'districts'
   if (/^(selected-|hover-|directions-|routing-|navigation-|route-highlight)/.test(id) || /-(hover|pressed)$/.test(id)) return null
   if (id.startsWith('transport-')) return id.endsWith('-route') ? 'routes' : 'stops'
   if (layer.type === 'symbol' && layer.layout?.['text-field']) return 'labels'

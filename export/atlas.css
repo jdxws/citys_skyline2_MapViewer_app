@@ -162,3 +162,503 @@
 @media(prefers-reduced-motion:reduce){
  .at-panel *,.sk-export-dialog *,#skylens-insights-panel *{animation:none!important;transition:none!important}
 }
+
+/* ------------------------------------------------------------ Desktop Drawer Non-Occlusion */
+@media(min-width:701px) and (max-width:1199px){
+ body:has(#skylens-insights-panel:not([hidden])) #skylens-insights-panel{
+  right:72px;
+  bottom:82px;
+  width:min(440px,calc(100vw - 456px));
+ }
+ body:has(.panel[hidden]):has(#skylens-insights-panel:not([hidden])) #skylens-insights-panel{
+  right:72px;
+  width:min(500px,calc(100vw - 92px));
+ }
+}
+@media(min-width:1200px){
+ .sk-map-dock,.sk-camera-hud,.sk-terrain-legend,.sk-traffic-legend,.maplibregl-ctrl-bottom-right{
+  transition:right .2s ease;
+ }
+ body:has(#skylens-insights-panel:not([hidden])) .sk-map-dock,
+ body:has(#skylens-insights-panel:not([hidden])) .sk-terrain-legend,
+ body:has(#skylens-insights-panel:not([hidden])) .sk-traffic-legend,
+ body:has(#skylens-insights-panel:not([hidden])) .at-panel{
+  right:calc(min(560px,44vw) + 84px);
+ }
+ body:has(#skylens-insights-panel:not([hidden])) .sk-camera-hud{
+  right:calc(min(560px,44vw) + 38px);
+ }
+ body:has(#skylens-insights-panel:not([hidden])) .maplibregl-ctrl-bottom-right{
+  right:calc(min(560px,44vw) + 28px);
+ }
+}
+
+/* ------------------------------------------------------------ Complete Dark Mode UI Skin */
+:root[data-atlas-theme="dark"]{
+ color-scheme:dark;
+ --dk-surface:rgba(18,32,39,.94);
+ --dk-solid:#14242c;
+ --dk-elev:#1b2f39;
+ --dk-hover:#223a46;
+ --dk-border:rgba(122,168,180,.24);
+ --dk-border-strong:rgba(136,184,196,.38);
+ --dk-ink:#e0efec;
+ --dk-muted:#91b1b8;
+ --dk-accent:#29b597;
+ --dk-accent-bg:#14463f;
+ --dk-accent-solid:#19856e;
+}
+
+:root[data-atlas-theme="dark"] .panel,
+:root[data-atlas-theme="dark"] .sidebar-toggle,
+:root[data-atlas-theme="dark"] .sk-map-dock,
+:root[data-atlas-theme="dark"] .sk-pitch-group,
+:root[data-atlas-theme="dark"] .sk-cam-btn.sk-compass-btn,
+:root[data-atlas-theme="dark"] .sk-terrain-legend,
+:root[data-atlas-theme="dark"] .sk-traffic-legend,
+:root[data-atlas-theme="dark"] .sk-3d-status,
+:root[data-atlas-theme="dark"] .snapshot-info,
+:root[data-atlas-theme="dark"] #skylens-insights-panel,
+:root[data-atlas-theme="dark"] #skylens-sidebar-handle,
+:root[data-atlas-theme="dark"] .maplibregl-ctrl-group{
+ background:var(--dk-surface)!important;
+ border-color:var(--dk-border)!important;
+ color:var(--dk-ink)!important;
+ box-shadow:0 10px 34px rgba(4,12,16,.48)!important;
+}
+
+:root[data-atlas-theme="dark"] .panel h1,
+:root[data-atlas-theme="dark"] .panel h2,
+:root[data-atlas-theme="dark"] .panel h3,
+:root[data-atlas-theme="dark"] .panel strong,
+:root[data-atlas-theme="dark"] .detail h2,
+:root[data-atlas-theme="dark"] .counts strong,
+:root[data-atlas-theme="dark"] .skylens-insights-title,
+:root[data-atlas-theme="dark"] .skylens-insights-value,
+:root[data-atlas-theme="dark"] .skylens-insights-section,
+:root[data-atlas-theme="dark"] .skylens-insights-legend>strong,
+:root[data-atlas-theme="dark"] .skylens-insights-table td:first-child,
+:root[data-atlas-theme="dark"] .sk-terrain-title,
+:root[data-atlas-theme="dark"] .sk-traffic-legend strong,
+:root[data-atlas-theme="dark"] .route-strategy-list strong,
+:root[data-atlas-theme="dark"] .ad-tabs,
+:root[data-atlas-theme="dark"] .ad-content,
+:root[data-atlas-theme="dark"] .ad-original{
+ color:var(--dk-ink)!important;
+}
+
+:root[data-atlas-theme="dark"] .panel p,
+:root[data-atlas-theme="dark"] .eyebrow,
+:root[data-atlas-theme="dark"] .search label,
+:root[data-atlas-theme="dark"] .skylens-side-tools-title,
+:root[data-atlas-theme="dark"] .skylens-insights-subtitle,
+:root[data-atlas-theme="dark"] .skylens-insights-note,
+:root[data-atlas-theme="dark"] .skylens-insights-status,
+:root[data-atlas-theme="dark"] .skylens-insights-label,
+:root[data-atlas-theme="dark"] .skylens-insights-legend,
+:root[data-atlas-theme="dark"] .sk-terrain-ticks,
+:root[data-atlas-theme="dark"] .sk-traffic-legend,
+:root[data-atlas-theme="dark"] .route-strategy-list small,
+:root[data-atlas-theme="dark"] .ad-note,
+:root[data-atlas-theme="dark"] .ad-metrics span,
+:root[data-atlas-theme="dark"] .ad-road small,
+:root[data-atlas-theme="dark"] .sk-grab-text{
+ color:var(--dk-muted)!important;
+}
+
+:root[data-atlas-theme="dark"] .language-switch,
+:root[data-atlas-theme="dark"] .skylens-side-tools .map-layer-buttons,
+:root[data-atlas-theme="dark"] .ad-tabs,
+:root[data-atlas-theme="dark"] .at-choice,
+:root[data-atlas-theme="dark"] .at-tabs{
+ background:var(--dk-elev)!important;
+ border-color:var(--dk-border)!important;
+}
+
+:root[data-atlas-theme="dark"] .language-switch button,
+:root[data-atlas-theme="dark"] .skylens-side-tools .map-layer-buttons button,
+:root[data-atlas-theme="dark"] #skylens-side-tools #skylens-insights-button,
+:root[data-atlas-theme="dark"] .sk-export-trigger,
+:root[data-atlas-theme="dark"] .sk-cam-btn,
+:root[data-atlas-theme="dark"] .sk-pitch-readout{
+ color:var(--dk-ink)!important;
+}
+
+:root[data-atlas-theme="dark"] .language-switch button[aria-pressed="true"],
+:root[data-atlas-theme="dark"] .skylens-side-tools .map-layer-buttons button.is-active,
+:root[data-atlas-theme="dark"] #skylens-side-tools #skylens-insights-button[aria-expanded="true"]{
+ background:var(--dk-accent-bg)!important;
+ color:#88f0d8!important;
+ box-shadow:0 1px 4px rgba(0,0,0,.35)!important;
+}
+
+:root[data-atlas-theme="dark"] .sk-export-trigger:hover:not(:disabled),
+:root[data-atlas-theme="dark"] .sk-cam-btn:hover:not(:disabled),
+:root[data-atlas-theme="dark"] .sk-pitch-readout:hover,
+:root[data-atlas-theme="dark"] .sidebar-toggle:hover,
+:root[data-atlas-theme="dark"] .language-switch button:hover,
+:root[data-atlas-theme="dark"] .skylens-side-tools .map-layer-buttons button:hover{
+ background:var(--dk-hover)!important;
+ color:#ffffff!important;
+}
+
+:root[data-atlas-theme="dark"] .sk-traffic-trigger[aria-pressed="true"],
+:root[data-atlas-theme="dark"] .sk-terrain-trigger[aria-pressed="true"]{
+ background:var(--dk-accent-bg)!important;
+ border-color:var(--dk-accent)!important;
+ color:#88f0d8!important;
+}
+
+:root[data-atlas-theme="dark"] .sk-3d-trigger[aria-pressed="true"]{
+ background:var(--dk-accent-solid)!important;
+ border-color:var(--dk-accent)!important;
+ color:#ffffff!important;
+}
+
+:root[data-atlas-theme="dark"] .sk-cam-btn.sk-compass-btn[data-rotated="true"]{
+ border-color:var(--dk-accent)!important;
+ background:var(--dk-accent-bg)!important;
+}
+
+:root[data-atlas-theme="dark"] .sk-pitch-readout{
+ border-color:var(--dk-border)!important;
+}
+
+:root[data-atlas-theme="dark"] .maplibregl-ctrl-group button{
+ background:transparent!important;
+ border-color:var(--dk-border)!important;
+}
+:root[data-atlas-theme="dark"] .maplibregl-ctrl-group button:hover{
+ background:var(--dk-hover)!important;
+}
+:root[data-atlas-theme="dark"] .maplibregl-ctrl-group .maplibregl-ctrl-icon{
+ filter:invert(1) brightness(1.15);
+}
+
+:root[data-atlas-theme="dark"] .directions-open{
+ background:linear-gradient(180deg,#19443d,#153833)!important;
+ border-color:rgba(58,186,154,.45)!important;
+ color:#9ff4df!important;
+}
+:root[data-atlas-theme="dark"] .directions-open:hover{
+ background:#1f524a!important;
+}
+
+:root[data-atlas-theme="dark"] .search input,
+:root[data-atlas-theme="dark"] .directions input,
+:root[data-atlas-theme="dark"] .ad-content select,
+:root[data-atlas-theme="dark"] .sk-econ-picker select,
+:root[data-atlas-theme="dark"] .at-panel input:not([type=checkbox]),
+:root[data-atlas-theme="dark"] .at-panel textarea,
+:root[data-atlas-theme="dark"] .at-panel select{
+ background:#0f1d24!important;
+ border-color:var(--dk-border-strong)!important;
+ color:var(--dk-ink)!important;
+}
+:root[data-atlas-theme="dark"] .search input::placeholder,
+:root[data-atlas-theme="dark"] .at-panel input::placeholder,
+:root[data-atlas-theme="dark"] .at-panel textarea::placeholder{
+ color:#6c8b93!important;
+}
+
+:root[data-atlas-theme="dark"] .search-results,
+:root[data-atlas-theme="dark"] .detail,
+:root[data-atlas-theme="dark"] .skylens-side-tools .map-layer-menu,
+:root[data-atlas-theme="dark"] .directions-card,
+:root[data-atlas-theme="dark"] .skylens-insights-table-wrap,
+:root[data-atlas-theme="dark"] .skylens-economy details{
+ background:var(--dk-solid)!important;
+ border-color:var(--dk-border)!important;
+ color:var(--dk-ink)!important;
+}
+
+:root[data-atlas-theme="dark"] .search-results button,
+:root[data-atlas-theme="dark"] .map-layer-menu label,
+:root[data-atlas-theme="dark"] .map-layer-menu button,
+:root[data-atlas-theme="dark"] .detail-fields,
+:root[data-atlas-theme="dark"] .detail-close{
+ color:var(--dk-ink)!important;
+}
+:root[data-atlas-theme="dark"] .search-results button{
+ background:transparent!important;
+}
+:root[data-atlas-theme="dark"] .search-results li+li{
+ border-top-color:var(--dk-border)!important;
+}
+:root[data-atlas-theme="dark"] .search-results span,
+:root[data-atlas-theme="dark"] .search-results small{
+ color:var(--dk-muted)!important;
+}
+:root[data-atlas-theme="dark"] .search-results .search-brand{
+ color:#5fdcc0!important;
+}
+:root[data-atlas-theme="dark"] .search-results button:hover,
+:root[data-atlas-theme="dark"] .search-results button:focus-visible,
+:root[data-atlas-theme="dark"] .detail-close:hover{
+ background:var(--dk-hover)!important;
+}
+
+:root[data-atlas-theme="dark"] .counts div,
+:root[data-atlas-theme="dark"] .detail-directions button,
+:root[data-atlas-theme="dark"] .route-strategy-list button,
+:root[data-atlas-theme="dark"] #skylens-high-detail-button,
+:root[data-atlas-theme="dark"] .skylens-insights-metric,
+:root[data-atlas-theme="dark"] .skylens-insights-close,
+:root[data-atlas-theme="dark"] .skylens-insights-legend-item,
+:root[data-atlas-theme="dark"] .skylens-economy,
+:root[data-atlas-theme="dark"] .skylens-city-statistics,
+:root[data-atlas-theme="dark"] .ad-metrics>div,
+:root[data-atlas-theme="dark"] .ad-road,
+:root[data-atlas-theme="dark"] .ac-card,
+:root[data-atlas-theme="dark"] .ac-preview,
+:root[data-atlas-theme="dark"] .ac-dates,
+:root[data-atlas-theme="dark"] .at-counts div{
+ background:var(--dk-elev)!important;
+ border-color:var(--dk-border)!important;
+ color:var(--dk-ink)!important;
+}
+
+:root[data-atlas-theme="dark"] .skylens-side-tools,
+:root[data-atlas-theme="dark"] .counts,
+:root[data-atlas-theme="dark"] .detail-field-group-title,
+:root[data-atlas-theme="dark"] .skylens-insights-legend,
+:root[data-atlas-theme="dark"] .ac-foot,
+:root[data-atlas-theme="dark"] .ac-choice+.ac-choice,
+:root[data-atlas-theme="dark"] .ad-comparison>div,
+:root[data-atlas-theme="dark"] .at-facts .at-footnote{
+ border-color:var(--dk-border)!important;
+}
+
+:root[data-atlas-theme="dark"] .detail-kind,
+:root[data-atlas-theme="dark"] .detail-field-group-title,
+:root[data-atlas-theme="dark"] .ac-preview-head>span,
+:root[data-atlas-theme="dark"] .ac-scrub strong,
+:root[data-atlas-theme="dark"] .ad-comparison span:last-child,
+:root[data-atlas-theme="dark"] .skylens-economy summary,
+:root[data-atlas-theme="dark"] .skylens-economy h3,
+:root[data-atlas-theme="dark"] .skylens-city-statistics h3{
+ color:#5fdcc0!important;
+}
+:root[data-atlas-theme="dark"] .detail-kind,
+:root[data-atlas-theme="dark"] .at-object,
+:root[data-atlas-theme="dark"] .ad-comparison>div:first-child{
+ background:var(--dk-accent-bg)!important;
+ color:#a9f4e2!important;
+}
+
+:root[data-atlas-theme="dark"] .skylens-insights-head{
+ background:rgba(20,36,44,.95)!important;
+ border-bottom-color:var(--dk-border)!important;
+}
+
+:root[data-atlas-theme="dark"] .skylens-insights-table th,
+:root[data-atlas-theme="dark"] .skylens-insights-table thead th:first-child{
+ background:#192d36!important;
+ color:var(--dk-muted)!important;
+ border-bottom-color:var(--dk-border)!important;
+}
+:root[data-atlas-theme="dark"] .skylens-insights-table td,
+:root[data-atlas-theme="dark"] .skylens-insights-table td:first-child{
+ background:var(--dk-solid)!important;
+ border-bottom-color:var(--dk-border)!important;
+}
+:root[data-atlas-theme="dark"] .skylens-insights-table tbody tr:hover td,
+:root[data-atlas-theme="dark"] .skylens-insights-table tbody tr:hover th{
+ background:var(--dk-hover)!important;
+}
+
+:root[data-atlas-theme="dark"] .ad-tabs button[aria-pressed=true],
+:root[data-atlas-theme="dark"] .ac-button[aria-pressed=true],
+:root[data-atlas-theme="dark"] .skylens-insights-action{
+ background:var(--dk-accent-solid)!important;
+ border-color:var(--dk-accent)!important;
+ color:#ffffff!important;
+}
+:root[data-atlas-theme="dark"] .ac-button,
+:root[data-atlas-theme="dark"] .ac-foot button,
+:root[data-atlas-theme="dark"] .at-object button{
+ background:var(--dk-solid)!important;
+ border-color:var(--dk-border-strong)!important;
+ color:var(--dk-ink)!important;
+}
+:root[data-atlas-theme="dark"] .ac-button:hover,
+:root[data-atlas-theme="dark"] .ad-road:hover,
+:root[data-atlas-theme="dark"] .route-strategy-list button:hover,
+:root[data-atlas-theme="dark"] #skylens-high-detail-button:hover:not(:disabled){
+ background:var(--dk-hover)!important;
+}
+:root[data-atlas-theme="dark"] .route-strategy-list button.is-active,
+:root[data-atlas-theme="dark"] #skylens-high-detail-button[aria-pressed="true"]{
+ background:var(--dk-accent-bg)!important;
+ border-color:var(--dk-accent)!important;
+ color:#99f3dd!important;
+}
+:root[data-atlas-theme="dark"] .sk-city-distribution dt{ color:var(--dk-ink)!important; }
+:root[data-atlas-theme="dark"] .sk-city-distribution dd{ color:var(--dk-muted)!important; }
+:root[data-atlas-theme="dark"] .sk-city-distribution meter::-webkit-meter-bar{ background:#243c47!important; }
+:root[data-atlas-theme="dark"] .sk-city-history{ background:var(--dk-solid)!important; border-color:var(--dk-border)!important; }
+
+/* Tools sheet dark mode */
+:root[data-atlas-theme="dark"] .at-panel{
+ --ink:#e0efec;
+ --sea:#19856e;
+ --pale:#1e3a44;
+ --line:rgba(122,168,180,.26);
+ background:var(--dk-surface);
+ color:var(--ink);
+ border-color:var(--line);
+ box-shadow:0 14px 44px rgba(2,10,14,.55);
+}
+:root[data-atlas-theme="dark"] .at-panel button{
+ background:var(--dk-elev);
+ color:var(--ink);
+ border-color:var(--line);
+}
+:root[data-atlas-theme="dark"] .at-panel button:hover{ background:var(--dk-hover); }
+:root[data-atlas-theme="dark"] .at-panel .at-tabs button,
+:root[data-atlas-theme="dark"] .at-panel .at-choice button{
+ background:transparent;
+ border-color:transparent;
+}
+:root[data-atlas-theme="dark"] .at-panel button[aria-pressed=true],
+:root[data-atlas-theme="dark"] .at-panel .at-primary{
+ background:var(--dk-accent-solid);
+ border-color:var(--dk-accent);
+ color:#ffffff;
+}
+:root[data-atlas-theme="dark"] .at-panel .at-layers button[aria-pressed=true]{
+ background:var(--dk-accent-bg);
+ color:#8cf2da;
+ border-color:var(--dk-accent);
+}
+:root[data-atlas-theme="dark"] .at-panel .at-close{ background:var(--dk-elev); color:var(--ink); }
+:root[data-atlas-theme="dark"] .at-note,
+:root[data-atlas-theme="dark"] .at-facts,
+:root[data-atlas-theme="dark"] .at-place small{ color:var(--dk-muted); }
+:root[data-atlas-theme="dark"] .at-layers li{ background:var(--dk-accent-bg); color:#8cf2da; }
+:root[data-atlas-theme="dark"] .at-grip:before{ background:#567680; }
+
+/* Export dialog dark mode */
+:root[data-atlas-theme="dark"] .sk-export-dialog{
+ background:var(--dk-solid);
+ border-color:var(--dk-border-strong);
+ color:var(--dk-ink);
+ box-shadow:0 28px 90px rgba(0,6,10,.65);
+}
+:root[data-atlas-theme="dark"] .sk-export-dialog header,
+:root[data-atlas-theme="dark"] .sk-export-dialog footer,
+:root[data-atlas-theme="dark"] .sk-export-options{
+ background:var(--dk-solid);
+ border-color:var(--dk-border);
+}
+:root[data-atlas-theme="dark"] .sk-export-dialog h2,
+:root[data-atlas-theme="dark"] .sk-export-dialog legend,
+:root[data-atlas-theme="dark"] .sk-export-options label{ color:var(--dk-ink); }
+:root[data-atlas-theme="dark"] .sk-export-dialog .sk-export-sub,
+:root[data-atlas-theme="dark"] .sk-export-hint{ color:var(--dk-muted); }
+:root[data-atlas-theme="dark"] .sk-export-dialog [data-pixels]{ color:#5fdcc0; }
+:root[data-atlas-theme="dark"] .sk-export-dialog fieldset{ border-top-color:var(--dk-border); }
+:root[data-atlas-theme="dark"] .sk-export-dialog select,
+:root[data-atlas-theme="dark"] .sk-export-dialog input[type=number],
+:root[data-atlas-theme="dark"] .sk-export-dialog input[type=text],
+:root[data-atlas-theme="dark"] .sk-export-dialog input[type=color]{
+ background:#0f1d24;
+ border-color:var(--dk-border-strong);
+ color:var(--dk-ink);
+}
+:root[data-atlas-theme="dark"] .sk-export-dialog button{
+ background:var(--dk-elev);
+ border-color:var(--dk-border-strong);
+ color:var(--dk-ink);
+}
+:root[data-atlas-theme="dark"] .sk-export-dialog button:hover:not(:disabled){ background:var(--dk-hover); }
+:root[data-atlas-theme="dark"] .sk-export-dialog header button{ background:var(--dk-elev); }
+:root[data-atlas-theme="dark"] .sk-export-dialog .sk-export-primary{
+ background:var(--dk-accent-solid);
+ border-color:var(--dk-accent);
+ color:#ffffff;
+}
+:root[data-atlas-theme="dark"] .sk-export-dialog .sk-export-check{
+ background:var(--dk-elev);
+ border-color:var(--dk-border);
+ color:var(--dk-ink);
+}
+:root[data-atlas-theme="dark"] .sk-export-dialog .sk-export-check:has(input:checked){
+ background:var(--dk-accent-bg);
+ border-color:var(--dk-accent);
+ color:#9ef5e0;
+}
+:root[data-atlas-theme="dark"] .sk-export-preview{
+ background-color:#0d1a21;
+ background-image:radial-gradient(rgba(130,180,192,.18) 1px,transparent 1px);
+}
+:root[data-atlas-theme="dark"] .sk-export-empty,
+:root[data-atlas-theme="dark"] .sk-export-preview [role=status]{
+ background:rgba(20,36,44,.88);
+ border-color:var(--dk-border);
+ color:var(--dk-muted);
+}
+:root[data-atlas-theme="dark"] .sk-crop-actions{
+ background:var(--dk-solid);
+ color:var(--dk-ink);
+ border:1px solid var(--dk-border-strong);
+}
+:root[data-atlas-theme="dark"] .sk-crop-actions button{
+ background:var(--dk-elev);
+ color:var(--dk-ink);
+}
+:root[data-atlas-theme="dark"] .sk-crop-actions button:last-child{
+ background:var(--dk-accent-solid);
+ color:#ffffff;
+}
+@media(max-width:700px){
+ :root[data-atlas-theme="dark"] .sk-map-dock{
+  background:var(--dk-border)!important;
+ }
+ :root[data-atlas-theme="dark"] .sk-export-trigger{
+  background:var(--dk-surface)!important;
+ }
+}
+
+/* ------------------------------------------------------------ Choropleth Thematic Map & Elevation Profile */
+.ad-choro-grid{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.ad-choro-grid .ac-button{padding:6px 10px;min-height:34px;font-size:12.5px}
+.sk-choro-legend{
+ position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:11;
+ width:min(286px,calc(100vw - 140px));padding:9px 12px;border-radius:13px;
+ background:rgba(255,253,249,.94);border:1px solid rgba(191,206,197,.9);
+ backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+ box-shadow:0 6px 22px rgba(23,52,40,.14);color:#1d3e34;
+ font:500 11.5px/1.35 system-ui,"Microsoft YaHei UI",sans-serif;
+}
+@media(min-width:701px){
+ body:has(#map-sidebar:not([hidden])) .sk-choro-legend{left:calc(50% + 188px);max-width:calc(100vw - 440px)}
+}
+.sk-choro-legend[hidden]{display:none!important}
+.sk-choro-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.sk-choro-head strong{font-size:12px;color:#16382e}
+.sk-choro-close{
+ appearance:none;border:0;background:#e8f2ec;color:#214a3c;border-radius:999px;
+ width:22px;height:22px;font-size:15px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0;
+}
+.sk-choro-close:hover{background:#d4e7dc}
+.sk-choro-swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;height:8px;border-radius:999px;overflow:hidden;margin-bottom:4px}
+.sk-choro-swatches i{display:block;height:100%}
+.sk-choro-ticks{display:flex;justify-content:space-between;font-size:10.5px;color:#526b62;font-variant-numeric:tabular-nums}
+@media(max-width:700px){
+ .sk-choro-legend{top:auto;bottom:76px;left:10px;transform:none;width:min(248px,calc(100vw - 74px))}
+}
+:root[data-atlas-theme="dark"] .sk-choro-legend{
+ background:var(--dk-surface);border-color:var(--dk-border);color:var(--dk-ink);box-shadow:0 10px 30px rgba(4,12,16,.48);
+}
+:root[data-atlas-theme="dark"] .sk-choro-head strong{color:var(--dk-ink)}
+:root[data-atlas-theme="dark"] .sk-choro-ticks{color:var(--dk-muted)}
+:root[data-atlas-theme="dark"] .sk-choro-close{background:var(--dk-elev);color:var(--dk-ink)}
+:root[data-atlas-theme="dark"] .sk-choro-close:hover{background:var(--dk-hover)}
+
+.at-elev-box{margin:8px 0 4px;padding:6px 8px 5px;border-radius:11px;background:#f3f8f5;border:1px solid #d5e4dc}
+.at-elev-svg{display:block;width:100%;height:auto;max-width:290px;margin:0 auto}
+.at-elev-stats{margin-top:4px;font-size:11.5px;color:#3d5c54;font-variant-numeric:tabular-nums;white-space:nowrap}
+.at-elev-btn{display:block;width:100%;margin-top:8px;min-height:34px!important;font-size:12.5px!important;padding:6px 10px!important}
+:root[data-atlas-theme="dark"] .at-elev-box{background:var(--dk-elev);border-color:var(--dk-border)}
+:root[data-atlas-theme="dark"] .at-elev-stats{color:var(--dk-muted)}

@@ -85,3 +85,9 @@ header :focus-visible{outline-color:#91f4d8}
  header button,.actions button,.actions a{min-height:44px}
 }
 @media(max-width:380px){.wordmark span{display:none}}
+.hero-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.picker i{font-style:normal}
+.demo-btn{background:#e3f3ec;border:1px solid #96ccb8;color:#0a5748;padding:10px 16px;min-height:46px;white-space:nowrap}
+.demo-btn:hover{background:#d0ebdf;border-color:#6cb89d}
+.empty-actions{margin-top:16px}
+@media(max-width:630px){.hero{flex-direction:column;align-items:flex-start}.hero-actions{width:100%}.hero-actions>*{flex:1;justify-content:center}}

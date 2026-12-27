@@ -1,12 +1,14 @@
 import {rangeBounds} from './print-layout.mjs'
 
+const tr=(zh,en,ko)=>({zh,ko})[(document.documentElement.lang||'zh').split('-')[0]]??en
+
 // Draw directly over the existing map with a separate modal. No second WebGL map
 // or full-size screenshot is needed. Four corners cover rotated views too.
 export function pickExtent(map,parent,done){
   const panel=document.createElement('dialog')
   panel.className='sk-crop'
-  panel.setAttribute('aria-label','框选导出范围')
-  panel.innerHTML='<div class="sk-crop-area" tabindex="0" aria-label="拖动框选范围，方向键移动，按住 Shift 调整大小"><div class="sk-crop-box"></div></div><div class="sk-crop-actions"><span>拖动地图上任意两点框选</span><button type="button">取消</button><button type="button">使用范围</button></div>'
+  panel.setAttribute('aria-label',tr('框选导出范围','Select export area','내보낼 영역 선택'))
+  panel.innerHTML=`<div class="sk-crop-area" tabindex="0" aria-label="${tr('拖动框选范围，方向键移动，按住 Shift 调整大小','Drag to select area, arrow keys to move, Shift+arrows to resize','드래그하여 영역 선택, 방향키 이동, Shift+방향키 크기 조절')}"><div class="sk-crop-box"></div></div><div class="sk-crop-actions"><span>${tr('拖动地图上任意两点框选','Drag across the map to select','지도에서 드래그하여 선택')}</span><button type="button">${tr('取消','Cancel','취소')}</button><button type="button">${tr('使用范围','Use area','적용')}</button></div>`
   document.body.append(panel)
   const area=panel.querySelector('.sk-crop-area'), box=panel.querySelector('.sk-crop-box')
   const [cancel,accept]=panel.querySelectorAll('button'),status=panel.querySelector('span')
@@ -17,7 +19,9 @@ export function pickExtent(map,parent,done){
     const {left,top,right,bottom}=rect
     Object.assign(box.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'})
     accept.disabled=right-left<16||bottom-top<16
-    status.textContent=accept.disabled?'范围太小，请重新框选':'拖动框选 · '+Math.round(right-left)+' × '+Math.round(bottom-top)
+    status.textContent=accept.disabled
+      ?tr('范围太小，请重新框选','Selection too small, drag again','영역이 너무 작습니다')
+      :tr('拖动框选 · ','Selection · ','선택 영역 · ')+Math.round(right-left)+' × '+Math.round(bottom-top)
   }
   function resize(){
     const {left,top,width,height}=bounds()

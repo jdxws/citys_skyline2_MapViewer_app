@@ -1,5 +1,5 @@
 import { t,el,button,group } from './atlas-tools.mjs'
-import { validPoint,validCamera,cleanPlaces,meters,lengthOf,centerOf } from './atlas-geo.mjs'
+import { validPoint,validCamera,cleanPlaces,meters,lengthOf,centerOf,sampleElevationProfile,renderElevationProfileSvg } from './atlas-geo.mjs'
 
 const base=[
   ['buildings','建筑','Buildings','건물'],['water','水域','Water','수역'],['roads','道路','Roads','도로'],
@@ -18,30 +18,49 @@ export function installStyles({map,register,prefs,save}) {
     map.setPaintProperty(id,key,value??initial.get(k))
   }
   function draw(){
-    const dark=prefs.theme==='dark', simple=prefs.theme==='simple'
+    const theme=prefs.theme==='dark'||prefs.theme==='simple'?prefs.theme:'standard'
+    const dark=theme==='dark', simple=theme==='simple'
     const shift=(night,plain)=>dark?night:simple?plain:null
-    paint('background','background-color',shift('#18292f','#f4f4ef'))
-    paint('water-raster','raster-brightness-max',shift(.48,.96))
-    paint('park-fill','fill-color',shift('#244a41','#d7e9da'))
-    paint('commercial-fill','fill-color',shift('#483f38','#eeeae4'))
-    paint('building-fill','fill-color',shift('#41545b','#dedfdc'))
-    paint('building-outline','line-color',shift('#2a4149','#d6d8d4'))
-    paint('building-fill','fill-opacity',simple ? .52 : null)
+    document.documentElement.dataset.atlasTheme=theme
+    const metaTheme=document.querySelector('meta[name="theme-color"]')
+    if(metaTheme)metaTheme.content=dark?'#15252b':simple?'#f4f4ef':'#e9ece8'
+    paint('background','background-color',shift('#15252b','#f4f4ef'))
+    paint('water-raster','raster-brightness-max',shift(.36,.95))
+    paint('water-raster','raster-brightness-min',shift(.03,0))
+    paint('water-raster','raster-saturation',shift(-.24,-.26))
+    paint('water-raster','raster-contrast',shift(.22,-.04))
+    paint('park-fill','fill-color',shift('#1f3e37','#dce8dd'))
+    paint('commercial-fill','fill-color',shift('#393534','#ece9e3'))
+    paint('building-fill','fill-color',shift('#354951','#dfe0dc'))
+    paint('building-outline','line-color',shift('#22363e','#cdd2cd'))
+    paint('building-fill','fill-opacity',simple ? .56 : null)
+    paint('network-boundary-fill','fill-color',shift(
+      ['match',['get','Object'],'Track','#465b63','Pathway','#364a52',
+        ['case',['in','Highway',['to-string',['get','Category']]],'#c9974d',['in','Large',['to-string',['get','Category']]],'#677e86','#4c626a']],
+      ['match',['get','Object'],'Track','#d3d8d4','Pathway','#e4e5e0','#ffffff']
+    ))
     for(const id of map.getLayersOrder()){
       if(/^road-(tunnel-|elevated[23]?-)?(line|casing|shadow)$/.test(id)){
         const line=id.endsWith('line')
-        const color=['case',['in','Highway',['to-string',['get','Category']]],'#d2a056',['>=',['to-number',['get','Width'],0],24],'#95acaf','#71868d']
-        paint(id,'line-color',line?shift(color,'#ffffff'):shift('#21373f','#d0d6d3'))
+        const color=['case',['in','Highway',['to-string',['get','Category']]],'#d4a257',['>=',['to-number',['get','Width'],0],24],'#8ba3a8','#60767e']
+        paint(id,'line-color',line?shift(color,'#ffffff'):shift('#1c3038','#c6cdca'))
+      }
+      if(/^(track|train)-(line|casing|ties)$/.test(id)){
+        paint(id,'line-color',id.endsWith('casing')?shift('#1b2e36','#d7dcd9'):shift('#5e737c','#b6bfbb'))
+      }
+      if(/^path-(line|casing)$/.test(id)){
+        paint(id,'line-color',id.endsWith('casing')?shift('#1a2c33','#dfe3e0'):shift('#4b6068','#ccd2ce'))
       }
       if(['road-name-label','place-building-label','place-subway-label'].includes(id)){
-        paint(id,'text-color',dark?'#d7ebe8':null)
-        paint(id,'text-halo-color',dark?'#172931':null)
+        paint(id,'text-color',dark?'#d8ede9':null)
+        paint(id,'text-halo-color',dark?'#14242b':null)
         if(id!=='place-subway-label'){
           paint(id,'text-opacity',simple?0:null)
           if(id==='place-building-label')paint(id,'icon-opacity',simple?0:null)
         }
       }
     }
+    window.dispatchEvent(new CustomEvent('atlas:theme',{detail:{theme}}))
   }
   // Keep building labels, extrusions and high-detail roads in sync with
   // base layers when sources arrive after the user toggled a layer.
@@ -62,11 +81,11 @@ export function installStyles({map,register,prefs,save}) {
     }
   }
   map.on('idle',syncBase)
-  const waiting=new Set(['water-raster','place-subway-label'])
+  const waiting=new Set(['water-raster','place-subway-label','network-boundary-fill','track-line','path-line'])
   map.on('styledata',()=>{
     for(const id of waiting)if(map.getLayer(id)){waiting.delete(id);if(prefs.theme!=='standard')queueMicrotask(draw)}
   })
-  if(prefs.theme!=='standard')draw()
+  draw()
   register('layers',()=>t('图层','Layers','레이어'),box=>{
     group(box,t('底图样式','Basemap','기본 지도'),[['standard',t('标准','Standard','표준')],['simple',t('简洁','Simple','간결')],['dark',t('深色','Dark','어둡게')]],prefs.theme,key=>{
       prefs.theme=key;draw();save()
@@ -158,6 +177,32 @@ export function installPlaces({map,context,register,show,hide,status}) {
     const measuring=mode==='measure'
     const label=measuring?(points.length>=2?t('累计 ','Total ','합계 ')+meters(lengthOf(points)):t('点击地图，依次选取测距点','Tap points to measure','측정할 지점을 선택하세요')):t('点击地图添加标记','Tap a location','위치를 선택하세요')
     tool.replaceChildren(el('strong',null,label))
+    if(measuring&&points.length>=2){
+      const terrainApi=window.skylensTerrain
+      if(terrainApi?.isLoaded?.()){
+        const profile=sampleElevationProfile(points,terrainApi.sample)
+        if(profile){
+          const wrap=el('div','at-elev-box')
+          wrap.innerHTML=renderElevationProfileSvg(profile,{dark:document.documentElement.dataset.atlasTheme==='dark'})
+          const summary=el('div','at-elev-stats')
+          summary.textContent=[
+            `${Math.round(profile.minElev)}–${Math.round(profile.maxElev)} m`,
+            `↑${Math.round(profile.ascent)}m / ↓${Math.round(profile.descent)}m`,
+            t('最大坡度 ','Max grade ','최대 경사 ')+(profile.maxGradePct == null ? '—' : profile.maxGradePct.toFixed(1)+'%'),
+          ].join(' · ')
+          wrap.append(summary)
+          tool.append(wrap)
+        }
+      }else if(terrainApi?.hasTerrain){
+        const loadBtn=button(t('加载海拔剖面','Elevation profile','고도 단면 불러오기'),async()=>{
+          loadBtn.disabled=true
+          loadBtn.textContent=t('正在读取地形…','Loading terrain…','지형 불러오는 중…')
+          try{await terrainApi.load();if(mode==='measure')picking('measure')}
+          catch{loadBtn.textContent=t('地形读取失败','Terrain unavailable','지형 오류')}
+        },'at-elev-btn')
+        tool.append(loadBtn)
+      }
+    }
     const actions=el('div','at-grid')
     if(measuring){
       const undo=button(t('撤回','Undo','취소'),()=>{points.pop();refresh();picking('measure')})

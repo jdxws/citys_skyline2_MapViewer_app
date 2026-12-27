@@ -8,14 +8,17 @@
 <body>
 <header><div class="wrap bar">
   <div class="wordmark"><img alt="" src="./icon-192.png" width="38" height="38">SKYLENS <b>Atlas</b><span>Web</span></div>
-  <button id="install" hidden>安装应用</button><button id="help">使用帮助</button>
+  <button id="lang-btn" type="button">EN</button><button id="install" hidden>安装应用</button><button id="help">使用帮助</button>
 </div></header>
 <main class="wrap">
-  <section class="hero"><div><small>v0.3.0 Beta.1 &nbsp; / &nbsp; 离线地图</small><h1>我的地图库</h1>
+  <section class="hero"><div><small id="hero-tag">v0.3.0 &nbsp; / &nbsp; 离线地图</small><h1 id="hero-title">我的地图库</h1>
   <p id="summary">在此设备上浏览城市快照</p></div>
-  <label class="primary picker" id="pick"><span aria-hidden="true">＋</span> 导入地图
-    <input id="file" type="file" aria-label="导入地图 ZIP">
-  </label></section>
+  <div class="hero-actions">
+    <button type="button" id="try-demo" class="demo-btn">体验示例城市</button>
+    <label class="primary picker" id="pick"><span aria-hidden="true">＋</span> <i id="pick-text">导入地图</i>
+      <input id="file" type="file" aria-label="导入地图 ZIP">
+    </label>
+  </div></section>
   <section id="connection" class="offline" data-state="loading" aria-labelledby="ready">
     <div class="offline-head">
       <span class="offline-icon" aria-hidden="true">
@@ -54,8 +57,9 @@
     <select aria-label="排序"><option value="recent">最近使用</option><option value="time">导出时间</option><option value="name">城市名称</option><option value="bytes">占用空间</option></select>
   </section>
   <section id="empty"><img alt="" src="./atlas-cover.png" width="168" height="168">
-  <div><h2>把第一座城市带到这里</h2><p>在游戏中用 SKYLENS Atlas 导出快照，将 ZIP 保存到手机，点击「导入地图」或把 ZIP 拖到这里。</p>
-  <p>支持旧版完整快照和新版轻量 ZIP。</p></div></section>
+  <div><h2 id="empty-title">把第一座城市带到这里</h2><p id="empty-p1">在游戏中用 SKYLENS Atlas 导出快照，将 ZIP 保存到手机，点击「导入地图」或把 ZIP 拖到这里。</p>
+  <p id="empty-p2">支持旧版完整快照和新版轻量 ZIP；也可以先体验内置示范城市。</p>
+  <div class="empty-actions"><button type="button" id="try-demo-empty" class="primary">✨ 一键体验示例城市</button></div></div></section>
   <section id="grid"></section>
   <footer>快照仅保存在当前浏览器。清理网站数据或关闭无痕窗口后可能需要重新导入，请保留原始 ZIP。</footer>
 </main>

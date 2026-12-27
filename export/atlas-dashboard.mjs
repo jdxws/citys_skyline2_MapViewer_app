@@ -1,9 +1,10 @@
 import {t,el,button} from './atlas-tools.mjs'
 import {indicators,trafficReport,diff,populationText} from './atlas-metrics.mjs'
-import {historyEntries,historical} from './atlas-history.mjs'
+import {historyEntries,historical,cityBadge} from './atlas-history.mjs'
 import {readSnapshot,snapshotSession} from './export-renderer.mjs'
 import {meters} from './atlas-geo.mjs'
 import {chartState,charts,overviewChart} from './atlas-charts.mjs'
+import {CHOROPLETH_METRICS, applyChoropleth, clearChoropleth, activeChoroplethMetric} from './atlas-choropleth.mjs'
 
 const fields={
   population:['全市人口','Population','전체 인구'],residents:['分区居民','District residents','지역 주민'],
@@ -58,8 +59,35 @@ function select(title,options,index=0){
   control.selectedIndex=index
   return control
 }
-function districtsPage(box,data,toCharts){
-  if(data.rows.length)box.append(button(t('查看分区占比','District shares','지역별 비율'),()=>toCharts('share'),'ac-button'))
+function districtsPage(box,data,root,toCharts){
+  if(data.rows.length){
+    const available=CHOROPLETH_METRICS.filter(m=>data.rows.some(r=>Number.isFinite(r[m.key])))
+    if(available.length){
+      heading(box,t('地图专题着色（分级设色）','Map choropleth','지도 주제도 색상'))
+      const strip=el('div','ad-choro-grid')
+      const buttons=new Map()
+      const syncPressed=()=>{
+        const cur=activeChoroplethMetric()
+        for(const [k,b] of buttons)b.setAttribute('aria-pressed',String((cur??'')===k))
+      }
+      const off=button(t('关闭','Off','끄기'),()=>{clearChoropleth();syncPressed()},'ac-button')
+      buttons.set('',off);strip.append(off)
+      for(const m of available){
+        const b=button(t(...m.label),async()=>{
+          if(activeChoroplethMetric()===m.key){clearChoropleth();syncPressed();return}
+          b.disabled=true
+          try{await applyChoropleth({root,rows:data.rows,metricKey:m.key})}
+          finally{b.disabled=false;syncPressed()}
+        },'ac-button')
+        buttons.set(m.key,b);strip.append(b)
+      }
+      syncPressed()
+      const onChoro=()=>{if(strip.isConnected)syncPressed();else window.removeEventListener('atlas:choropleth',onChoro)}
+      window.addEventListener('atlas:choropleth',onChoro)
+      box.append(strip)
+    }
+    box.append(button(t('查看分区占比','District shares','지역별 비율'),()=>toCharts('share'),'ac-button'))
+  }
   if(data.rows.length<2){note(box,t('对比至少需要两个行政区。','Two districts are required.','두 개 이상의 지역이 필요합니다.'));return}
   heading(box,t('选择两个行政区','Compare two districts','지역 비교'))
   const choices=data.rows.map((r,i)=>[i,r.name||'#'+(i+1)])
@@ -86,7 +114,7 @@ async function historyPage(box,data,manifest,toCharts){
     return
   }
   const caption=t('选择对比基准','Choose baseline','기준 선택')
-  const control=select(caption,[['',caption],...options.map((r,i)=>[i,r.name===r.id?r.id:r.name+' · '+r.id.slice(-6)])])
+  const control=select(caption,[['',caption],...options.map((r,i)=>[i,(cityBadge(r,t))+(r.name===r.id?r.id:r.name+' · '+r.id.slice(-6))])])
   control.id='ad-baseline'
   const body=el('div')
   box.append(control,body)
@@ -195,7 +223,7 @@ export function dashboard(panel,summary){
         box.replaceChildren()
         trafficPage(box,traffic,panel)
       }else if(key==='charts')charts(box,state,summary,data,manifest,label)
-      else if(key==='districts')districtsPage(box,data,toCharts)
+      else if(key==='districts')districtsPage(box,data,root,toCharts)
       else if(key==='history')await historyPage(box,data,manifest,toCharts)
       else{
         const banner=el('div','ad-banner')
@@ -218,5 +246,11 @@ export function dashboard(panel,summary){
   for(const [id,title] of choices){
     const b=button(title,()=>change(id),'ad-tab');b.dataset.page=id;tabs.append(b)
   }
-  change('overview')
+  let currentKey='overview'
+  const origChange=change
+  const switchTab=key=>{currentKey=key;return origChange(key)}
+  for(const b of tabs.children)b.onclick=()=>switchTab(b.dataset.page)
+  const onTheme=()=>{if(!panel.hidden&&currentKey==='charts')switchTab('charts')}
+  window.addEventListener('atlas:theme',onTheme)
+  switchTab('overview')
 }

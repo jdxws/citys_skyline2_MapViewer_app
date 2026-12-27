@@ -1,5 +1,8 @@
 'use strict'
 const $ = selector => document.querySelector(selector)
+let uiLang = 'zh'
+try { uiLang = localStorage.getItem('skylens-web-lang') === 'en' ? 'en' : 'zh' } catch {}
+const L = (zh, en) => uiLang === 'en' ? en : zh
 const el = (tag,text,css) => {
   const node = document.createElement(tag)
   if (css) node.className = css
@@ -7,10 +10,44 @@ const el = (tag,text,css) => {
   return node
 }
 const size = bytes => (bytes / 1048576).toFixed(1)+' MiB'
-const time = date => new Date(date).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
-let active, deferred, enabled = false, unsupported = ''
-const savedMessage = '地图已保存在本机。请重新加载离线资源后再打开地图。'
-const waitingMessage = '导入成功。地图资源正在准备，完成后即可打开。'
+const time = date => new Date(date).toLocaleString(uiLang === 'en' ? 'en-US' : 'zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
+let active, deferred, enabled = false, unsupported = '', pendingDemoOpen = false
+let demoRequest = 0
+const DEMO_ID = 'd0e3a71a50000301'
+const savedMessage = () => L('地图已保存在本机。请重新加载离线资源后再打开地图。', 'Map saved locally. Reload offline assets to open it.')
+const waitingMessage = () => L('导入成功。地图资源正在准备，完成后即可打开。', 'Imported. Preparing offline viewer assets…')
+
+function applyLang() {
+  document.documentElement.lang = uiLang === 'en' ? 'en' : 'zh-CN'
+  if ($('#lang-btn')) $('#lang-btn').textContent = uiLang === 'en' ? '中文' : 'EN'
+  if ($('#help')) $('#help').textContent = L('使用帮助', 'Help')
+  if ($('#install')) $('#install').textContent = L('安装应用', 'Install')
+  if ($('#hero-tag')) $('#hero-tag').innerHTML = L('v0.3.0 &nbsp; / &nbsp; 离线地图', 'v0.3.0 &nbsp; / &nbsp; Offline Maps')
+  if ($('#hero-title')) $('#hero-title').textContent = L('我的地图库', 'My Map Library')
+  if ($('#pick-text')) $('#pick-text').textContent = L('导入地图', 'Import ZIP')
+  if ($('#try-demo')) $('#try-demo').textContent = L('体验示例城市', 'Try Demo City')
+  if ($('#try-demo-empty')) $('#try-demo-empty').textContent = L('✨ 一键体验示例城市', '✨ Try Demo City')
+  if ($('#empty-title')) $('#empty-title').textContent = L('把第一座城市带到这里', 'Bring your first city here')
+  if ($('#empty-p1')) $('#empty-p1').textContent = L('在游戏中用 SKYLENS Atlas 导出快照，将 ZIP 保存到手机，点击「导入地图」或把 ZIP 拖到这里。', 'Export a snapshot with SKYLENS Atlas in-game, then click Import ZIP or drop the archive here.')
+  if ($('#empty-p2')) $('#empty-p2').textContent = L('支持旧版完整快照和新版轻量 ZIP；也可以先体验内置示范城市。', 'Supports Full & Lite ZIP archives, or explore the built-in showcase city right away.')
+  if ($('#tools input')) $('#tools input').placeholder = L('搜索城市或快照编号', 'Search city or snapshot ID')
+  if ($('#tools select')) {
+    const opts = $('#tools select').options
+    if (opts[0]) opts[0].textContent = L('最近使用', 'Recent')
+    if (opts[1]) opts[1].textContent = L('导出时间', 'Exported')
+    if (opts[2]) opts[2].textContent = L('城市名称', 'Name')
+    if (opts[3]) opts[3].textContent = L('占用空间', 'Size')
+  }
+  if ($('#file-help summary')) $('#file-help summary').textContent = L('没有弹出文件选择窗口？', 'File picker did not open?')
+  if ($('#retry')) $('#retry').textContent = L('重新加载', 'Reload')
+  if ($('#cancel')) $('#cancel').textContent = L('取消', 'Cancel')
+  const foot = $('footer')
+  if (foot) foot.textContent = L('快照仅保存在当前浏览器。清理网站数据或关闭无痕窗口后可能需要重新导入，请保留原始 ZIP。', 'Snapshots are stored locally in this browser only. Keep your original ZIP files if you clear site data or use private browsing.')
+  if (enabled) {
+    cacheTitle.textContent = L('可离线使用', 'Ready for offline use')
+    cacheHint.textContent = L('地图组件已就绪，可以打开本机地图。', 'Viewer assets cached. You can open local maps offline.')
+  }
+}
 function notice(text='',error=false) {
   $('#notice').textContent = text
   $('#notice').hidden = !text
@@ -50,20 +87,20 @@ function card(city,variants) {
   if (preview) {
     const img = el('img'); img.alt = ''; img.src = preview; cover.append(img)
   }
-  const tags = [city.lite ? '轻量' : '完整',city.height && '3D',city.terrain && '地形',city.traffic && '路况']
+  const tags = [city.lite ? L('轻量', 'Lite') : L('完整', 'Full'),city.height && '3D',city.terrain && L('地形', 'Terrain'),city.traffic && L('路况', 'Traffic')]
   cover.append(el('span',tags.filter(Boolean).join(' · '),'badge'))
-  info.append(el('h2',city.name),el('p',(city.time ? time(city.time) : '导入于 '+time(city.imported))+' · 本地 '+size(city.bytes)))
-  const fmt = n => Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—'
-  info.append(el('div','建筑 '+fmt(city.buildings)+'　 道路 '+fmt(city.roads),'stats'))
+  info.append(el('h2',city.name),el('p',(city.time ? time(city.time) : L('导入于 ','Imported ')+time(city.imported))+' · '+L('本地 ','Local ')+size(city.bytes)))
+  const fmt = n => Number.isFinite(n) ? n.toLocaleString(uiLang === 'en' ? 'en-US' : 'zh-CN') : '—'
+  info.append(el('div',L('建筑 ','Buildings ')+fmt(city.buildings)+'　 '+L('道路 ','Roads ')+fmt(city.roads),'stats'))
   link.append(cover,info)
   const pin = el('button',city.pinned ? '★' : '☆','pin')
-  pin.setAttribute('aria-label','置顶 '+city.name)
+  pin.setAttribute('aria-label',L('置顶 ','Pin ')+city.name)
   pin.setAttribute('aria-pressed',String(!!city.pinned))
   pin.onclick = async () => { await AtlasDB.update(city.id,{pinned:!city.pinned}); await render() }
   const actions = el('div',null,'actions')
-  const open = el('button',city.camera ? '继续浏览 →' : '打开地图 →','open')
+  const open = el('button',city.camera ? L('继续浏览 →','Resume →') : L('打开地图 →','Open map →'),'open')
   open.onclick = () => link.click()
-  const rename = el('button','重命名'), remove = el('button','删除','danger')
+  const rename = el('button',L('重命名','Rename')), remove = el('button',L('删除','Delete'),'danger')
   rename.onclick = () => action(city,false)
   remove.onclick = () => action(city,true)
   actions.append(open,rename,remove)
@@ -97,8 +134,8 @@ async function render() {
   if (ticket !== renderId) return
   $('#empty').hidden = !!all.length
   $('#tools').hidden = !all.length
-  const count = groups.length + ' 份快照' + (groups.length === all.length ? '' : ' · ' + all.length + ' 个版本')
-  $('#summary').textContent = all.length ? count + ' · 本地 ' + size(all.reduce((n,c) => n+c.bytes,0)) : '在此设备上浏览城市快照'
+  const count = groups.length + L(' 份快照',' snapshot(s)') + (groups.length === all.length ? '' : ' · ' + all.length + L(' 个版本',' editions'))
+  $('#summary').textContent = all.length ? count + L(' · 本地 ',' · Local ') + size(all.reduce((n,c) => n+c.bytes,0)) : L('在此设备上浏览城市快照','Explore Cities: Skylines II snapshots offline on this device')
   const q = $('#tools input').value.toLowerCase().trim()
   const field = $('#tools select').value
   const latest = c => Math.max(c.last || 0,c.imported)
@@ -191,7 +228,7 @@ function cacheFailure(message) {
   offlineCard.dataset.state = 'failed'
   cacheTitle.textContent = unsupported ? '暂时无法查看地图' : '离线资源未就绪'
   cacheHint.textContent = message
-  if ($('#notice').textContent === waitingMessage) notice(savedMessage)
+  if ($('#notice').textContent === waitingMessage()) notice(savedMessage())
   $('#retry').hidden = false
 }
 function cacheReady() {
@@ -200,12 +237,20 @@ function cacheReady() {
   offlineCard.dataset.state = 'ready'
   $('#retry').hidden = true
   cacheTitle.className = 'ready ok'
-  cacheTitle.textContent = '可离线使用'
-  cacheHint.textContent = '地图组件已就绪，可以打开本机地图。'
-  if ([waitingMessage,savedMessage].includes($('#notice').textContent)) notice('导入成功，点击城市卡片即可查看。')
+  cacheTitle.textContent = L('可离线使用', 'Ready for offline use')
+  cacheHint.textContent = L('地图组件已就绪，可以打开本机地图。', 'Viewer assets cached. You can open local maps offline.')
+  if ([waitingMessage(),savedMessage()].includes($('#notice').textContent)) notice(L('导入成功，点击城市卡片即可查看。', 'Imported! Click any city card to open.'))
+  openDemoIfReady()
 }
-function load(file) {
+function openDemoIfReady() {
+  if (!pendingDemoOpen || !enabled || active) return
+  pendingDemoOpen = false
+  location.href = './viewer.html?city=' + DEMO_ID
+}
+function load(file, demo = false) {
   if (!file || active) return
+  if (!demo) ++demoRequest
+  pendingDemoOpen = false
   if (unsupported) { notice(unsupported,true); return }
   if (!file.size) { notice('文件为空或无法读取，请先把地图 ZIP 保存到手机的下载目录。',true); return }
   let worker
@@ -248,10 +293,14 @@ function load(file) {
     updated = performance.now()
     $('#import-help').hidden = true
     if (data.error) finish(data.error,true)
-    else if (data.duplicate) finish('这份快照已在地图库中，原来的名称和浏览位置已保留。')
+    else if (data.duplicate) {
+      finish(L('这份快照已在地图库中，原来的名称和浏览位置已保留。', 'This snapshot is already in your library.'))
+      if (demo && (data.done || data.duplicate) === DEMO_ID) { pendingDemoOpen = true; openDemoIfReady() }
+    }
     else if (data.done) {
-      finish(enabled ? '导入成功，点击城市卡片即可查看。' : offlineCard.dataset.state === 'failed' ? savedMessage : waitingMessage)
+      finish(enabled ? L('导入成功，点击城市卡片即可查看。', 'Imported! Click any city card to open.') : offlineCard.dataset.state === 'failed' ? savedMessage() : waitingMessage())
       navigator.storage?.persist?.().catch(() => {})
+      if (demo && (data.done || data.duplicate) === DEMO_ID) { pendingDemoOpen = true; openDemoIfReady() }
     } else if (data.saving) {
       $('#step').textContent = '正在保存到本机…'
       meter.removeAttribute('value')
@@ -296,6 +345,41 @@ $('#copy-link').onclick = async () => {
 }
 $('#retry').onclick = () => { if (!active) location.reload() }
 $('#help').onclick = () => $('#guide').showModal()
+$('#lang-btn')?.addEventListener('click', () => {
+  uiLang = uiLang === 'en' ? 'zh' : 'en'
+  try { localStorage.setItem('skylens-web-lang', uiLang) } catch {}
+  applyLang()
+  render().catch(() => {})
+})
+async function launchDemo() {
+  if (active) return
+  if (unsupported) { notice(unsupported, true); return }
+  const request = ++demoRequest
+  pendingDemoOpen = false
+  try {
+    const existing = await AtlasDB.get(DEMO_ID)
+    if (request !== demoRequest || active) return
+    if (existing) {
+      if (enabled) { location.href = './viewer.html?city=' + DEMO_ID; return }
+      pendingDemoOpen = true
+      notice(waitingMessage())
+      return
+    }
+    notice(L('正在加载内置示范城市「海湾新城」…', 'Loading showcase city "Harborview"…'))
+    const res = await fetch('./demo/harborview-demo.zip')
+    if (!res.ok) throw Error('HTTP ' + res.status)
+    const blob = await res.blob()
+    const file = new File([blob], 'Harborview-Demo.zip', { type: 'application/zip' })
+    if (request === demoRequest && !active) load(file, true)
+  } catch (err) {
+    if (request !== demoRequest) return
+    pendingDemoOpen = false
+    notice(L('无法加载示例城市：', 'Could not load demo city: ') + (err?.message || err), true)
+  }
+}
+$('#try-demo')?.addEventListener('click', launchDemo)
+$('#try-demo-empty')?.addEventListener('click', launchDemo)
+applyLang()
 $('#tools input').oninput = () => { selected.clear(); render() }
 $('#tools select').onchange = render
 window.addEventListener('dragover',e => { e.preventDefault(); document.body.classList.add('drag') })

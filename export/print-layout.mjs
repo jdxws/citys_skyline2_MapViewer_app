@@ -1,6 +1,7 @@
 // Long-edge presets are shared by city maps and rail diagrams.
 // All ornaments use final output pixels and never modify the live map.
 export const ratios={square:1,'4:3':4/3,'16:9':16/9,'9:16':9/16,a4:210/297,'a4-wide':297/210}
+const tr=(lang,zh,en,ko)=>({zh,ko})[(lang||'zh').split('-')[0]]??en
 export function sizeFor(size,aspect='square',ratio){
   const k=aspect==='custom'?Number(ratio):ratios[aspect]
   if(!Number.isFinite(k)||k<.25||k>4)throw Error('画布宽高比应在 1:4 至 4:1 之间')
@@ -38,14 +39,39 @@ export function changeBackground(style,mode,color){
   if(mode==='color')style.layers.unshift({type:'background',id:'atlas-print-bg',paint:{'background-color':color}})
 }
 
+export function isDarkPrint(options){
+  if(options?.paper==='color'&&/^#[0-9a-f]{6}$/i.test(options.paperColor||'')){
+    const n=parseInt(options.paperColor.slice(1),16)
+    const lum=(0.299*((n>>16)&255)+0.587*((n>>8)&255)+0.114*(n&255))/255
+    return lum<0.36
+  }
+  if(options?.paper==='clear')return false
+  return Boolean(options?.dark)
+}
+
 function legendRows(options,routes){
+  const lang=options?.lang||'zh'
   const items=[]
   if(options.mapLegend){
     if(options.groups.includes('traffic')){
-      items.push(['畅通','#149569'],['缓行','#e9b41a'],['拥堵','#ef7825'],['严重','#d73442'],['未知','#97a4b0'])
+      items.push(
+        [tr(lang,'畅通','Clear','원활'),'#149569'],
+        [tr(lang,'缓行','Slow','서행'),'#e9b41a'],
+        [tr(lang,'拥堵','Heavy','혼잡'),'#ef7825'],
+        [tr(lang,'严重','Severe','정체'),'#d73442'],
+        [tr(lang,'未知','N/A','미상'),'#97a4b0'],
+      )
     }else{
-      const symbols={water:['水域','#92c9ee'],parks:['公园','#9ec887'],buildings:['建筑','#c9bbaa'],
-        roads:['道路','#6a7583'],tracks:['轨道','#896e99'],paths:['步道','#ad8962'],districts:['行政区界','#8b9986']}
+      const dark=isDarkPrint(options)
+      const symbols={
+        water:[tr(lang,'水域','Water','수역'),dark?'#264d63':'#92c9ee'],
+        parks:[tr(lang,'公园','Parks','공원'),dark?'#255449':'#9ec887'],
+        buildings:[tr(lang,'建筑','Buildings','건물'),dark?'#415962':'#c9bbaa'],
+        roads:[tr(lang,'道路','Roads','도로'),dark?'#8ba3a8':'#6a7583'],
+        tracks:[tr(lang,'轨道','Rail','철도'),dark?'#6a808a':'#896e99'],
+        paths:[tr(lang,'步道','Paths','보행로'),dark?'#556c75':'#ad8962'],
+        districts:[tr(lang,'行政区界','Districts','행정구역'),'#8b9986'],
+      }
       for(const [key,item] of Object.entries(symbols))if(options.groups.includes(key))items.push(item)
     }
   }
@@ -56,6 +82,7 @@ function legendRows(options,routes){
   return items
 }
 export function printLayout(options,routes,w,h){
+  const lang=options?.lang||'zh'
   const u=Math.min(w,h)/600, gap=Math.max(4,Math.round(17*u))
   const title=String(options.mapTitle||'').trim().slice(0,60)
   const items=legendRows(options,routes)
@@ -63,23 +90,30 @@ export function printLayout(options,routes,w,h){
   const rows=cols?Math.ceil(items.length/cols):0
   const banner=title||options.north?60*u:0
   const foot=options.scale||options.timestamp?42*u:0
-  const keyHeight=rows?(rows*24+14)*u:0
-  if(keyHeight>h*.42)throw Error('所选线路太多，请减少线路、改用横版或关闭线路图例')
+  const thematic=options.mapLegend && options.groups.includes('districts') ? options.thematic : null
+  const themeHeight=thematic?68*u:0
+  const keyHeight=(rows?(rows*24+14)*u:0)+themeHeight
+  if(keyHeight>h*.42)throw Error(tr(lang,'所选线路太多，请减少线路、改用横版或关闭线路图例','Too many routes selected. Reduce routes, switch to landscape, or hide the route legend.','선택한 노선이 너무 많습니다. 노선 수를 줄이거나 범례를 꺼 주세요.'))
   const padding={left:gap,right:gap,top:Math.ceil(gap+banner),bottom:Math.ceil(gap+keyHeight+foot)}
-  return {w,h,u,gap,title,items,cols,rows,foot,keyHeight,padding}
+  return {w,h,u,gap,title,items,cols,rows,foot,keyHeight,padding,thematic,themeHeight}
 }
 
 export function decorateMap(ctx,map,plan,options){
   const {w,h,u,gap,title,items,cols,foot,keyHeight}=plan
-  const ink='#123934',accent='#087563'
+  const lang=options?.lang||'zh'
+  const dark=isDarkPrint(options)
+  const ink=dark?'#e0efec':'#123934',accent=dark?'#33bfa0':'#087563'
+  const plateBg=dark?'rgba(18,32,39,.92)':'rgba(255,255,253,.95)'
+  const plateBorder=dark?'rgba(126,174,186,.32)':null
   ctx.save()
   const font=(px,bold=600)=>{ctx.font=bold+' '+(px*u)+'px "Microsoft YaHei",system-ui,sans-serif'}
   const plate=(x,y,width,height)=>{
-    ctx.fillStyle='rgba(255,255,253,.95)'
+    ctx.fillStyle=plateBg
     ctx.beginPath()
     if(ctx.roundRect)ctx.roundRect(x,y,width,height,8*u)
     else ctx.rect(x,y,width,height)
     ctx.fill()
+    if(plateBorder){ctx.strokeStyle=plateBorder;ctx.lineWidth=Math.max(1,u);ctx.stroke()}
   }
   ctx.textBaseline='middle'
   if(title){
@@ -92,8 +126,9 @@ export function decorateMap(ctx,map,plan,options){
   if(options.north){
     ctx.save()
     ctx.translate(w-gap-26*u,gap+26*u)
-    ctx.fillStyle='rgba(255,255,253,.95)'
+    ctx.fillStyle=plateBg
     ctx.beginPath();ctx.arc(0,0,26*u,0,Math.PI*2);ctx.fill()
+    if(plateBorder){ctx.strokeStyle=plateBorder;ctx.lineWidth=Math.max(1,u);ctx.stroke()}
     ctx.rotate(-map.getBearing()*Math.PI/180)
     ctx.fillStyle=ink;ctx.textAlign='center';font(12,800)
     ctx.fillText('N',0,-14*u)
@@ -103,10 +138,27 @@ export function decorateMap(ctx,map,plan,options){
     }
     ctx.restore()
   }
-  if(items.length){
+  if(plan.thematic) {
+    const {title,colors,ticks,missing}=plan.thematic
     const y=h-gap-foot-keyHeight
+    const left=gap+37*u, width=w-2*left
+    plate(gap,y,w-2*gap,plan.themeHeight-4*u)
+    ctx.fillStyle=ink; font(15,700); ctx.fillText(title,gap+14*u,y+15*u,width-110*u)
+    if(missing){
+      ctx.fillStyle=missing;ctx.fillRect(w-gap-101*u,y+10*u,16*u,10*u)
+      ctx.fillStyle=ink;font(12);ctx.fillText(tr(lang,'无数据','No data','데이터 없음'),w-gap-79*u,y+15*u,69*u)
+    }
+    colors.forEach((color,i)=>{
+      ctx.fillStyle=color;ctx.fillRect(left+width*i/colors.length,y+29*u,width/colors.length+.3,10*u)
+    })
+    ctx.save(); ctx.textAlign='center';ctx.fillStyle=ink;font(12)
+    ticks.forEach((tick,i)=>ctx.fillText(tick,left+width*(ticks.length===1?.5:i/(ticks.length-1)),y+51*u,68*u))
+    ctx.restore()
+  }
+  if(items.length){
+    const y=h-gap-foot-keyHeight+plan.themeHeight
     const cell=(w-gap*2-20*u)/cols
-    plate(gap,y,w-gap*2,keyHeight)
+    plate(gap,y,w-gap*2,keyHeight-plan.themeHeight)
     font(14,600)
     items.forEach(([name,color],i)=>{
       const x=gap+13*u+i%cols*cell,cy=y+(19+24*Math.floor(i/cols))*u
@@ -119,7 +171,7 @@ export function decorateMap(ctx,map,plan,options){
     const scale=niceScale(a.distanceTo(b)/70,147*u)
     if(scale){
       const x=gap+10*u,cy=h-gap-15*u
-      const text=(options.perspective?'中心约 ':'')+scale.label
+      const text=(options.perspective?tr(lang,'中心约 ','~center ','중심 약 '):'')+scale.label
       font(13)
       plate(gap,cy-18*u,scale.pixels+31*u+ctx.measureText(text).width,33*u)
       ctx.fillStyle=ink

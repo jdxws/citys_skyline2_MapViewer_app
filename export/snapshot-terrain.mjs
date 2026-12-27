@@ -71,38 +71,192 @@ const demMaxZoom = 17
 const reliefMaxZoom = 23
 const earthCircumference = 40075017
 const latitude = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI
+
+// Swiss multidirectional illumination (NW primary + W fill + NNE ambient) for natural, non-muddy relief.
+const LIGHTS = [
+  { az: 315, alt: 42, w: 0.62 },
+  { az: 275, alt: 35, w: 0.23 },
+  { az: 10, alt: 52, w: 0.15 },
+].map(({ az, alt, w }) => {
+  const a = az * Math.PI / 180, e = alt * Math.PI / 180
+  return { x: Math.sin(a) * Math.cos(e), y: Math.cos(a) * Math.cos(e), z: Math.sin(e), w }
+})
+const FLAT_SHADE = LIGHTS.reduce((s, l) => s + l.z * l.w, 0)
+
+// Backwards-compatible default palette export (normalized 0..1000 fallback).
 export const elevationColors = [
-  [0, [187, 216, 170]], [100, [170, 202, 145]], [250, [204, 212, 155]],
-  [400, [231, 214, 163]], [550, [211, 180, 136]], [750, [176, 150, 129]], [1000, [239, 231, 219]],
+  [0, [215, 229, 206]], [220, [225, 232, 211]], [450, [233, 228, 210]],
+  [680, [223, 211, 191]], [860, [207, 198, 187]], [1000, [235, 233, 229]],
 ]
 
-function paintRelief(image, values, zoom, metersPerPixel, slopes) {
+export const TERRAIN_THEMES = {
+  standard: {
+    opacity: 0.86,
+    stops: [
+      [0.00, [215, 229, 206]],
+      [0.22, [225, 232, 211]],
+      [0.45, [233, 228, 210]],
+      [0.68, [223, 211, 191]],
+      [0.86, [207, 198, 187]],
+      [1.00, [235, 233, 229]],
+    ],
+    contour: [98, 94, 82],
+    majorAlpha: 0.34,
+    minorAlpha: 0.15,
+    majorWidth: 1.25,
+    minorWidth: 0.9,
+    zFactor: 1.15,
+    shadowMin: -0.22,
+    shadowGain: 0.72,
+    highlightMax: 0.12,
+    highlightGain: 0.45,
+    coolShadow: [0, 0.012, 0.026],
+  },
+  simple: {
+    opacity: 0.94,
+    stops: [
+      [0.00, [243, 244, 239]],
+      [0.50, [238, 239, 235]],
+      [1.00, [230, 233, 230]],
+    ],
+    contour: [112, 122, 118],
+    majorAlpha: 0.26,
+    minorAlpha: 0.12,
+    majorWidth: 1.1,
+    minorWidth: 0.8,
+    zFactor: 1.05,
+    shadowMin: -0.15,
+    shadowGain: 0.52,
+    highlightMax: 0.08,
+    highlightGain: 0.34,
+    coolShadow: [0, 0.008, 0.016],
+  },
+  dark: {
+    opacity: 0.96,
+    stops: [
+      [0.00, [22, 39, 45]],
+      [0.25, [27, 48, 56]],
+      [0.50, [36, 61, 71]],
+      [0.75, [48, 78, 90]],
+      [1.00, [66, 100, 114]],
+    ],
+    contour: [138, 190, 204],
+    majorAlpha: 0.24,
+    minorAlpha: 0.11,
+    majorWidth: 1.15,
+    minorWidth: 0.85,
+    zFactor: 1.22,
+    shadowMin: -0.28,
+    shadowGain: 0.88,
+    highlightMax: 0.20,
+    highlightGain: 0.68,
+    coolShadow: [0, 0.01, 0.022],
+  },
+}
+
+export function normalizeTerrainTheme(theme) {
+  return theme === 'dark' || theme === 'simple' ? theme : 'standard'
+}
+
+export function terrainPalette(theme) {
+  return TERRAIN_THEMES[normalizeTerrainTheme(theme)]
+}
+
+export function contourStepsForSpan(span) {
+  if (!Number.isFinite(span) || span <= 80) return { minor: 5, major: 25 }
+  if (span <= 220) return { minor: 10, major: 50 }
+  if (span <= 650) return { minor: 25, major: 100 }
+  if (span <= 1400) return { minor: 50, major: 200 }
+  return { minor: 50, major: 250 }
+}
+
+export function computeTerrainStats(tiff, grid = 64) {
+  const [[left, top], [right], , [, bottom]] = tiff.corners
+  const vals = []
+  for (let j = 0; j < grid; j++) {
+    const north = bottom + (top - bottom) * (j + 0.5) / grid
+    for (let i = 0; i < grid; i++) {
+      const east = left + (right - left) * (i + 0.5) / grid
+      const h = tiff.sample(east, north, false)
+      if (Number.isFinite(h)) vals.push(h)
+    }
+  }
+  if (!vals.length) {
+    return { min: 0, max: 1000, lo: 0, hi: 1000, span: 1000, minorStep: 25, majorStep: 100 }
+  }
+  vals.sort((a, b) => a - b)
+  const pick = f => vals[Math.min(vals.length - 1, Math.max(0, Math.floor((vals.length - 1) * f)))]
+  const min = vals[0], max = vals[vals.length - 1]
+  const p2 = pick(0.02), p98 = pick(0.98)
+  const span = Math.max(0, max - min)
+  const rawLo = span >= 40 ? Math.floor(p2 / 10) * 10 : Math.floor(min)
+  const rawHi = span >= 40 ? Math.ceil(p98 / 10) * 10 : Math.ceil(max)
+  const hi = rawHi - rawLo < 40 ? rawLo + 40 : rawHi
+  const { minor: minorStep, major: majorStep } = contourStepsForSpan(Math.max(span, hi - rawLo))
+  return { min, max, lo: rawLo, hi, span, minorStep, majorStep }
+}
+
+function paintRelief(image, values, zoom, metersPerPixel, slopeX, slopeY, themeKey, stats) {
+  const style = terrainPalette(themeKey)
   const stride = tileSize + 2
-  const step = zoom <= 11 ? 100 : 25
-  const lineColor = [88, 70, 48]
+  const minorStep = stats.minorStep
+  const majorStep = stats.majorStep
+  const overviewOnly = zoom <= 11
+  const step = overviewOnly ? majorStep : minorStep
+  const lineColor = style.contour
+  const stops = style.stops
+  const range = Math.max(1, stats.hi - stats.lo)
+  const inv2mpp = 1 / (2 * metersPerPixel)
+
   for (let y = 1; y <= tileSize; y++) for (let x = 1; x <= tileSize; x++) {
     const at = y * stride + x, h = values[at]
     if (!Number.isFinite(h)) continue
     const west = values[at - 1], east = values[at + 1], north = values[at - stride], south = values[at + stride]
-    const dx = Number.isFinite(east - west) ? (east - west) / 2 : 0
-    const dy = Number.isFinite(south - north) ? (south - north) / 2 : 0
+    const dx = Number.isFinite(east - west) ? (east - west) * 0.5 : 0
+    const dy = Number.isFinite(south - north) ? (south - north) * 0.5 : 0
     const gradient = Math.hypot(dx, dy)
     const p = (y - 1) * tileSize + x - 1
-    const slope = slopes ? slopes[p] : (dx + dy) / metersPerPixel
-    const shade = 1 + Math.max(-.3, Math.min(.18, slope * .33))
-    // Convert vertical distance from the contour to pixel distance, then smooth
-    // the outer edge of the stroke without letting it grow as the map zooms in.
+    const dzdx = slopeX ? slopeX[p] : (Number.isFinite(east - west) ? (east - west) * inv2mpp : 0)
+    const dzdy = slopeY ? slopeY[p] : (Number.isFinite(south - north) ? (south - north) * inv2mpp : 0)
+
+    // Surface normal in (East, North, Up); flat terrain has n = (0, 0, 1) -> delta = 0.
+    const nx = -dzdx * style.zFactor
+    const ny = dzdy * style.zFactor
+    const invLen = 1 / Math.hypot(nx, ny, 1)
+    let rawShade = 0
+    for (let k = 0; k < LIGHTS.length; k++) {
+      const l = LIGHTS[k]
+      const dot = (nx * l.x + ny * l.y + l.z) * invLen
+      if (dot > 0) rawShade += dot * l.w
+    }
+    const delta = rawShade - FLAT_SHADE
+    const shade = delta >= 0
+      ? 1 + Math.min(style.highlightMax, delta * style.highlightGain)
+      : 1 + Math.max(style.shadowMin, delta * style.shadowGain)
+    const shadowAmt = delta < 0 ? Math.min(1, -delta * 2.2) : 0
+
+    // Anti-aliased contours with gentle cliff attenuation so steep riverbanks never clump.
     const level = Math.round(h / step) * step
-    const major = level % 100 === 0
-    const distance = gradient > .001 ? Math.abs(h - level) / gradient : Infinity
-    const coverage = Math.max(0, Math.min(1, (major ? 1.65 : 1.25) - distance))
-    const contour = (major ? .74 : .48) * coverage
+    const major = overviewOnly || Math.abs(Math.round(level / majorStep) * majorStep - level) < 1e-3
+    const distance = gradient > 0.001 ? Math.abs(h - level) / gradient : Infinity
+    const width = major ? style.majorWidth : style.minorWidth
+    const coverage = Math.max(0, Math.min(1, width - distance))
+    const cliffFade = gradient > step * 0.28 ? Math.max(0.28, 1 - (gradient - step * 0.28) / (step * 0.65)) : 1
+    const baseAlpha = overviewOnly ? style.majorAlpha * 0.85 : (major ? style.majorAlpha : style.minorAlpha)
+    const contour = baseAlpha * coverage * cliffFade
+
+    const tNorm = Math.max(0, Math.min(1, (h - stats.lo) / range))
     let index = 1
-    while (index < elevationColors.length - 1 && h > elevationColors[index][0]) index++
-    const [lo, a] = elevationColors[index - 1], [hi, b] = elevationColors[index]
-    const t = Math.max(0, Math.min(1, (h - lo) / (hi - lo)))
-    for (let c = 0; c < 3; c++) image.data[p * 4 + c] = (a[c] + (b[c] - a[c]) * t) * shade * (1 - contour) + lineColor[c] * contour
-    image.data[p * 4 + 3] = 255
+    while (index < stops.length - 1 && tNorm > stops[index][0]) index++
+    const [loStop, a] = stops[index - 1], [hiStop, b] = stops[index]
+    const t = Math.max(0, Math.min(1, (tNorm - loStop) / Math.max(1e-6, hiStop - loStop)))
+    const out = p * 4
+    for (let c = 0; c < 3; c++) {
+      const base = a[c] + (b[c] - a[c]) * t
+      const shaded = base * (shade + shadowAmt * style.coolShadow[c])
+      image.data[out + c] = Math.max(0, Math.min(255, shaded * (1 - contour) + lineColor[c] * contour))
+    }
+    image.data[out + 3] = 255
   }
 }
 
@@ -111,12 +265,14 @@ export function createDemSource(tiff, proj4, datasetId, register) {
   const corners = tiff.corners.map(point => projection.inverse(point))
   const longitudes = corners.map(p => p[0]), latitudes = corners.map(p => p[1])
   const bounds = [Math.min(...longitudes), Math.min(...latitudes), Math.max(...longitudes), Math.max(...latitudes)]
+  const stats = computeTerrainStats(tiff)
   const scheme = 'skylens-dem'
   register(scheme, async ({ url }, controller) => {
-    const match = url.match(/^skylens-dem:\/\/([a-f0-9]{16})\/(elevation|relief)\/(\d+)\/(\d+)\/(\d+)$/)
+    const match = url.match(/^skylens-dem:\/\/([a-f0-9]{16})\/(elevation|relief(?:-(standard|simple|dark))?)\/(\d+)\/(\d+)\/(\d+)$/)
     if (!match || match[1] !== datasetId) throw new Error('无效的地形瓦片')
-    const relief = match[2] === 'relief'
-    const [z, x, y] = match.slice(3).map(Number)
+    const relief = match[2].startsWith('relief')
+    const themeKey = normalizeTerrainTheme(match[3])
+    const [z, x, y] = match.slice(4).map(Number)
     const n = 2 ** z
     if (z > (relief ? reliefMaxZoom : demMaxZoom) || x >= n || y >= n) throw new Error('无效的地形瓦片坐标')
     controller.signal.throwIfAborted()
@@ -138,7 +294,10 @@ export function createDemSource(tiff, proj4, datasetId, register) {
     // At close zoom, differentiate across at least one source pixel so the
     // hillshade does not expose the individual cells of the elevation grid.
     const radius = tiff.pixelSize
-    const slopes = relief && metersPerPixel < radius ? new Float32Array(tileSize * tileSize) : null
+    const useSmoothSlopes = relief && metersPerPixel < radius
+    const slopeX = useSmoothSlopes ? new Float32Array(tileSize * tileSize) : null
+    const slopeY = useSmoothSlopes ? new Float32Array(tileSize * tileSize) : null
+    const inv2r = 1 / (2 * radius)
     for (let j = -border; j < tileSize + border; j++) for (let i = -border; i < tileSize + border; i++) {
       const gx = (i + .5) / step, gy = (j + .5) / step
       const col = Math.max(0, Math.min(blocks - 1, Math.floor(gx))), row = Math.max(0, Math.min(blocks - 1, Math.floor(gy)))
@@ -149,11 +308,13 @@ export function createDemSource(tiff, proj4, datasetId, register) {
       const meters = tiff.sample(east, north, !relief)
       if (relief) {
         values[(j + border) * stride + i + border] = meters
-        if (slopes && Number.isFinite(meters) && i >= 0 && i < tileSize && j >= 0 && j < tileSize) {
-          const northwest = tiff.sample(east - radius, north + radius)
-          const southeast = tiff.sample(east + radius, north - radius)
-          const slope = (southeast - northwest) / (2 * radius)
-          if (Number.isFinite(slope)) slopes[j * tileSize + i] = slope
+        if (useSmoothSlopes && Number.isFinite(meters) && i >= 0 && i < tileSize && j >= 0 && j < tileSize) {
+          const p = j * tileSize + i
+          const hE = tiff.sample(east + radius, north), hW = tiff.sample(east - radius, north)
+          const hN = tiff.sample(east, north + radius), hS = tiff.sample(east, north - radius)
+          const sx = (hE - hW) * inv2r, sy = (hS - hN) * inv2r
+          if (Number.isFinite(sx)) slopeX[p] = sx
+          if (Number.isFinite(sy)) slopeY[p] = sy
         }
         continue
       }
@@ -164,7 +325,7 @@ export function createDemSource(tiff, proj4, datasetId, register) {
       image.data[p + 2] = rgb & 255
       image.data[p + 3] = 255
     }
-    if (relief) paintRelief(image, values, z, metersPerPixel, slopes)
+    if (relief) paintRelief(image, values, z, metersPerPixel, slopeX, slopeY, themeKey, stats)
     ctx.putImageData(image, 0, 0)
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
     canvas.width = canvas.height = 0
@@ -175,10 +336,16 @@ export function createDemSource(tiff, proj4, datasetId, register) {
   const source = (kind, type, maxzoom) => ({
     type, tiles: [`${scheme}://${datasetId}/${kind}/{z}/{x}/{y}`], bounds, tileSize, minzoom: 10, maxzoom,
   })
+  const reliefFor = theme => source(`relief-${normalizeTerrainTheme(theme)}`, 'raster', reliefMaxZoom)
   const sampleLonLat = (lon, lat) => {
     const [east, north] = projection.forward([lon, lat])
     return tiff.sample(east, north, true)
   }
-  return { dem: { ...source('elevation', 'raster-dem', demMaxZoom), encoding: 'mapbox' },
-    relief: source('relief', 'raster', reliefMaxZoom), sampleLonLat }
+  return {
+    dem: { ...source('elevation', 'raster-dem', demMaxZoom), encoding: 'mapbox' },
+    relief: reliefFor('standard'),
+    reliefFor,
+    stats,
+    sampleLonLat,
+  }
 }

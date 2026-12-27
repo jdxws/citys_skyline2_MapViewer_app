@@ -149,9 +149,12 @@ globalThis.AtlasZip = (() => {
     const roads = files['Network_Centerline.json']?.objects
     const roadCount = roads && Object.keys(roads).filter(k => k.split(',').some(v => v.trim() === 'Road'))
       .reduce((sum,k) => sum+Number(roads[k]),0)
-    const name = (file.name || id).replace(/\.zip$/i,'').slice(0,96)
+    const rawName = (file.name || id).replace(/\.zip$/i,'').slice(0,96)
+    const cityName = typeof manifest.cityName === 'string' && manifest.cityName.trim() ? manifest.cityName.trim().slice(0,96) : undefined
+    const cityId = idOK(manifest.cityId) ? manifest.cityId : undefined
+    const name = cityName && /^[0-9a-f]{16}(?:-lite)?(?:-\d+)?$/i.test(rawName) ? cityName : rawName
     const time = Date.parse(manifest.preparedAt)
-    return {payload,meta:{id,sourceId,name,bytes,lite,imported:Date.now(),time:Number.isFinite(time)?time:null,
+    return {payload,meta:{id,sourceId,cityName,cityId,cityIdBasis:manifest.cityIdBasis,name,bytes,lite,imported:Date.now(),time:Number.isFinite(time)?time:null,
       roads:roadCount,buildings:files['Building_Boundary.json']?.features,
       terrain:entries.has('GeoTIFF/Elevation.tif'),traffic:entries.has('GeoJSON/Road_Traffic.json'),
       height:entries.has('GeoJSON/Building_Heights.json')}}

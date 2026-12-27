@@ -125,6 +125,40 @@ export function installAtlas(map,dock,context) {
   installSnapshot(api,{el,t})
   translate()
   configure()
+  if (window.skylensFiles?.savePreview && !window.AtlasDB) {
+    let previewSaved = false
+    map.once('idle', () => {
+      if (previewSaved) return
+      map.getSource('network')?.getData?.().then(data => {
+        if (previewSaved || !Array.isArray(data?.features)) return
+        const paths = data.features.filter(f => f.geometry?.type === 'LineString' && String(f.properties?.Object).includes('Road'))
+        if (!paths.length) return
+        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
+        for (const f of paths) for (const [x, y] of f.geometry.coordinates) {
+          x1 = Math.min(x, x1); x2 = Math.max(x, x2); y1 = Math.min(y, y1); y2 = Math.max(y, y2)
+        }
+        if (!(x2 > x1) || !(y2 > y1)) return
+        const canvas = document.createElement('canvas')
+        canvas.width = 640; canvas.height = 280
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#0f2029'; ctx.fillRect(0, 0, 640, 280)
+        const scale = Math.min(590 / (x2 - x1), 252 / (y2 - y1)) * 1.18
+        ctx.lineJoin = ctx.lineCap = 'round'
+        for (const f of paths) {
+          const hw = String(f.properties?.Category || '').includes('Highway')
+          const major = hw || (Number(f.properties?.Width) || 0) >= 24
+          ctx.lineWidth = hw ? 2.2 : major ? 1.5 : 0.85
+          ctx.strokeStyle = hw ? '#d4a257' : major ? '#5ab8a5' : '#335966'
+          ctx.beginPath()
+          for (const [x, y] of f.geometry.coordinates) ctx.lineTo(320 + (x - (x1 + x2) / 2) * scale, 140 - (y - (y1 + y2) / 2) * scale)
+          ctx.stroke()
+        }
+        previewSaved = true
+        window.skylensFiles.savePreview(canvas.toDataURL('image/webp', 0.82)).catch(() => {})
+        canvas.width = canvas.height = 0
+      }).catch(() => {})
+    })
+  }
   new MutationObserver(translate).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})
   window.addEventListener('atlas:building-error',()=>status(t('建筑加载失败，请放大地图重试','Zoom in to retry building data','건물 데이터 로드 실패')))
   // Use the same close handlers as tapping the panel buttons. Android Back

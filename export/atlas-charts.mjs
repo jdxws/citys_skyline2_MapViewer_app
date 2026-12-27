@@ -1,5 +1,5 @@
 import {t,el,button} from './atlas-tools.mjs'
-import {historyEntries,historical} from './atlas-history.mjs'
+import {historyEntries,historical,cityBadge} from './atlas-history.mjs'
 import {treasurySeries,annualSeries,demographicGroups,districtShares,snapshotSeries,districtKeys,cityKeys} from './atlas-series.mjs'
 import {trend,ring,bars,card,numeric} from './atlas-plots.mjs'
 
@@ -14,7 +14,16 @@ const words={
 }
 const historyCount=points=>points.filter(p=>Number.isFinite(p.y)).length
 const date=v=>String(v||'').replace('T',' ').slice(0,16)
-const ago=p=>p.x===0?t('当前','Now','현재'):t(numeric(-p.x,4)+' 天前',numeric(-p.x,4)+' d ago',numeric(-p.x,4)+'일 전')
+const ago=(p,small)=>{
+  if(p.x===0)return t('当前','Now','현재')
+  const days=-p.x
+  if(days<1){
+    const h=Math.max(1,Math.round(days*24))
+    return t(h+' 小时前',h+' h ago',h+'시간 전')
+  }
+  const dec=small&&days>=10?0:1
+  return t(numeric(days,dec)+' 天前',numeric(days,dec)+' d ago',numeric(days,dec)+'일 전')
+}
 const stamp=(p,small)=>small?date(p.stamp).slice(5):date(p.stamp)
 const note=(container,text)=>container.append(el('p','ad-note',text))
 function picker(opts,key,choose){
@@ -144,7 +153,8 @@ export function charts(box,state,summary,data,manifest,label){
     for(const entry of options){
       const row=el('label','ac-choice'),check=el('input'),text=el('span')
       check.type='checkbox';check.checked=state.selected.has(entry.id)
-      const key=entry.name===entry.id?entry.id:entry.name+' · '+entry.id.slice(-6)
+      const prefix=cityBadge(entry,t)
+      const key=prefix+(entry.name===entry.id?entry.id:entry.name+' · '+entry.id.slice(-6))
       const setLabel=d=>{text.textContent=key+(d?'  ·  '+date(d.gameTime||d.preparedAt):'')}
       setLabel(state.selected.get(entry.id))
       check.onchange=async()=>{
