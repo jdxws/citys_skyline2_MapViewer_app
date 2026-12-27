@@ -14,6 +14,10 @@ namespace SkylensAtlas.Export
         internal static JObject Capture(World world)
         {
             var result = new JObject { ["schemaVersion"] = 1, ["source"] = "CitiesSkylinesII" };
+            var cityConfig = world.GetExistingSystemManaged<CityConfigurationSystem>();
+            var cityName = cityConfig?.cityName?.Trim();
+            if (!string.IsNullOrEmpty(cityName))
+                result["cityName"] = cityName;
             var time = world.GetExistingSystemManaged<TimeSystem>();
             if (time != null)
                 result["gameTime"] = time.GetCurrentDateTime().ToString("s", CultureInfo.InvariantCulture);
@@ -23,6 +27,8 @@ namespace SkylensAtlas.Export
             {
                 result["demographics"] = new JObject
                 {
+                    // The game uses this counter to populate City.Population.m_Population.
+                    ["population"] = households.MovedInCitizenCount,
                     ["unemploymentRate"] = households.WorkableCitizenCount > 0
                         ? new JValue(households.UnemploymentRate) : JValue.CreateNull(),
                     ["workforce"] = households.WorkableCitizenCount,

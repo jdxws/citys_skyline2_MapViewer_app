@@ -1,3 +1,5 @@
+import { sizeFor } from './print-layout.js'
+
 export const GROUPS = ['terrain', 'water', 'parks', 'buildings', 'roads', 'traffic', 'tracks', 'paths', 'waterways', 'districts', 'pois', 'stops', 'labels']
 export const routeKey = p => `${p.Transport ?? ''}|${p.Route ?? ''}|${p.Name ?? ''}`
 export const isSubway = feature => feature.properties?.Transport === 'Subway' && feature.geometry?.type === 'LineString'
@@ -12,6 +14,7 @@ export function layerGroup(layer) {
   const id = layer.id
   if (id.startsWith('skylens-traffic-')) return 'traffic'
   if (id === 'skylens-topography') return 'terrain'
+  if (id.startsWith('skylens-choropleth-')) return 'districts'
   if (/^(selected-|hover-|directions-|routing-|navigation-|route-highlight)/.test(id) || /-(hover|pressed)$/.test(id)) return null
   if (id.startsWith('transport-')) return id.endsWith('-route') ? 'routes' : 'stops'
   if (layer.type === 'symbol' && layer.layout?.['text-field']) return 'labels'
@@ -94,18 +97,31 @@ export function exportStyle(original, { groups, routeKeys, perspective = false }
   return style
 }
 
-export function squareSvg(svg, size, { labels = true, legend = true } = {}) {
+// Keep the original viewBox and font stack. A fitted frame uses the requested
+// longest side; square output remains available to earlier callers.
+export function metroFrame(svg, size, { labels = true, legend = true, aspect = 'square', theme = 'paper' } = {}) {
   const match = svg.match(/viewBox="([^"]+)"/)
   if (!match) throw new Error('地铁 SVG 缺少画布范围')
   if (!labels) svg = svg.replace(/<g id="labels"[\s\S]*?<\/g>/, '')
+  const bounds = match[1].split(/\s+/).map(Number)
   if (!legend) {
-    const at = svg.lastIndexOf('<line x1="24"')
-    const bodyHeight = svg.match(/<clipPath id="body"><rect[^>]*height="([^"]+)"/)
-    if (bodyHeight) {
-      const bounds = match[1].split(/\s+/)
-      bounds[3] = bodyHeight[1]; match[1] = bounds.join(' ')
+    const at = svg.lastIndexOf('<g id="legend"')
+    if (at >= 0) {
+      bounds[3] = Number(svg.slice(at).match(/translate\(0 ([\d.]+)\)/)?.[1] || bounds[3])
+      svg = svg.slice(0,at) + '</svg>'
     }
-    if (at >= 0) svg = svg.slice(0, at) + '</svg>'
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="100%" height="100%" fill="white"/><svg width="${size}" height="${size}" viewBox="${match[1]}" preserveAspectRatio="xMidYMid meet">${svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'))}</svg></svg>`
+  const ratio=bounds[2]/bounds[3]
+  const {width,height}=aspect==='auto'
+    ? {width:Math.max(1,Math.round(size*Math.min(1,ratio))),height:Math.max(1,Math.round(size*Math.min(1,1/ratio)))}
+    : sizeFor(size,aspect)
+  const background = theme === 'night' ? '#102332' : '#fcfcf8'
+  const font = svg.match(/font-family="[^"]*"/)?.[0] || 'font-family="sans-serif"'
+  const content = svg.slice(svg.indexOf('>')+1,svg.lastIndexOf('</svg>'))
+  const result = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" ${font}><rect width="100%" height="100%" fill="${background}"/><svg width="${width}" height="${height}" viewBox="${bounds.join(' ')}" preserveAspectRatio="xMidYMid meet">${content}</svg></svg>`
+  return {svg:result,width,height}
+}
+
+export function squareSvg(svg, size, options) {
+  return metroFrame(svg,size,{...options,aspect:'square'}).svg
 }

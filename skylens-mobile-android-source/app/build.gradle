@@ -10,9 +10,9 @@ android {
         applicationId "io.github.skylens.mobile"
         minSdk 26
         targetSdk 34
-        versionCode 14
-        versionName "0.2.2"
-        manifestPlaceholders = [appLabel: "SKYLENS"]
+        versionCode 25
+        versionName "0.3.0"
+        manifestPlaceholders = [appLabel: "SKYLENS Atlas Mobile"]
     }
 
     signingConfigs {
@@ -28,10 +28,15 @@ android {
             initWith debug
             applicationIdSuffix ".exportpreview"
             versionNameSuffix "-export-preview"
-            manifestPlaceholders = [appLabel: "SKYLENS 导出测试版"]
+            manifestPlaceholders = [appLabel: "SKYLENS Atlas Mobile · 导出测试"]
             matchingFallbacks = ['debug']
         }
         release {
+            // Existing sideloaded APKs use this local key. Never silently rotate it.
+            if (rootProject.file('.signing/debug.keystore').exists()) {
+                signingConfig signingConfigs.debug
+            }
+            debuggable false
             minifyEnabled false
         }
     }

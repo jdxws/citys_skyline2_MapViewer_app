@@ -70,8 +70,14 @@ public final class MapRouter {
     private final String datasetId;
     private final String prefix;
     private final byte[] sessionBody;
+    private final Library library;
 
     public MapRouter(AssetSource assets, File dataDir) throws IOException {
+        this(assets, dataDir, null);
+    }
+
+    public MapRouter(AssetSource assets, File dataDir, Library library) throws IOException {
+        this.library = library;
         this.assets = assets;
         this.dataRoot = dataDir.getCanonicalFile();
         File manifest = new File(dataRoot, "manifest.json");
@@ -95,14 +101,36 @@ public final class MapRouter {
             if (path.equals("/session.json")) {
                 return new Resource(200, "OK", "application/json", "utf-8", new ByteArrayInputStream(sessionBody), sessionBody.length);
             }
-            if (path.startsWith(prefix)) return snapshotFile(path.substring(prefix.length()));
+            if (library != null && path.equals("/atlas-history.json")) {
+                org.json.JSONArray list = new org.json.JSONArray();
+                for (MapEntry entry : library.list()) {
+                    Map<String,Object> row = new HashMap<>();
+                    row.put("id", entry.id);
+                    row.put("name", entry.name);
+                    row.put("lite", entry.lite);
+                    list.put(new org.json.JSONObject(row));
+                }
+                byte[] body = list.toString().getBytes(StandardCharsets.UTF_8);
+                return new Resource(200,"OK","application/json","utf-8",new ByteArrayInputStream(body),body.length);
+            }
+            if (library != null && path.startsWith("/atlas-history/")) {
+                String[] parts = path.substring("/atlas-history/".length()).split("/", 2);
+                if (parts.length != 2 || !parts[0].matches("[0-9a-f]{16}") || library.get(parts[0]) == null)
+                    return error(404, "Not Found");
+                String name = parts[1];
+                if (!name.equals("manifest.json") && !name.equals("GeoJSON/Area_Boundary.json")
+                        && !name.equals("Economy/CityStatistics.json") && !name.equals("Economy/DistrictEconomy.json"))
+                    return error(404, "Not Found");
+                return serveSnapshot(library.dataDir(parts[0]).getCanonicalFile(), name);
+            }
+            if (path.startsWith(prefix)) return serveSnapshot(dataRoot, path.substring(prefix.length()));
             return assetFile(path);
         } catch (IOException e) {
             return error(404, "Not Found");
         }
     }
 
-    private Resource snapshotFile(String relative) throws IOException {
+    private Resource serveSnapshot(File dataRoot, String relative) throws IOException {
         File file = new File(dataRoot, relative).getCanonicalFile();
         String root = dataRoot.getPath() + File.separator;
         if (!file.getPath().startsWith(root)) return error(403, "Forbidden");

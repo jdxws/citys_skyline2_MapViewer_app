@@ -90,7 +90,7 @@ public class MapActivity extends Activity {
                         return null;
                     }
                 }
-            }, library.dataDir(id));
+            }, library.dataDir(id), library);
             mapName = entry.name != null ? entry.name : "";
             setTitle(mapName);
             dataDir = library.dataDir(id);
@@ -380,9 +380,17 @@ public class MapActivity extends Activity {
         }, "skylens-save-image").start();
     }
 
+    private boolean dismissPending;
+
     @Override
     public void onBackPressed() {
-        finish();
+        if (web == null) { finish(); return; }
+        if (dismissPending) return;
+        dismissPending = true;
+        web.evaluateJavascript("typeof window.atlasClosePanel === 'function' && window.atlasClosePanel()", result -> {
+            dismissPending = false;
+            if (!isFinishing() && !isDestroyed() && !"true".equals(result)) finish();
+        });
     }
 
     @Override

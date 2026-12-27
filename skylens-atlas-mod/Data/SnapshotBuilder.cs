@@ -14,6 +14,8 @@ namespace SkylensAtlas.Data
     {
         internal string Path;
         internal int Warnings;
+        internal string ArchivePath;
+        internal bool ArchiveFailed;
     }
 
     internal static class SnapshotBuilder
@@ -126,12 +128,25 @@ namespace SkylensAtlas.Data
             var parts = cartoFiles.OrderBy(item => item.Key, StringComparer.Ordinal)
                 .Select(item => item.Key + ":" + item.Value["sha256"]).ToList();
             parts.Insert(0, "CityMap-snapshot-layout-v3");
+            // Distinguish snapshots even if all buildings happened to have zero residents.
+            var residentSummary = new
+            {
+                basis = "valid-citizen-v1",
+                buildingResidents = capture.BuildingResidents,
+                districtResidents = capture.DistrictResidents,
+                districtAgeDays = Math.Round(capture.DistrictAgeDays, 2)
+            };
+            parts.Add("residentSummary:" + JsonConvert.SerializeObject(residentSummary));
             foreach (var entry in supplemental.OrderBy(item => item.Key, StringComparer.Ordinal))
             {
                 if (entry.Key == "terrain") continue; // Elevation raster already participates in the hash.
                 var info = (Dictionary<string, object>)entry.Value;
                 parts.Add(info["file"] + ":" + info["sha256"]);
             }
+            // A city can change its name. Never treat a name or map extent as a unique ID.
+            var cityId = capture.Playthrough == Guid.Empty ? null :
+                HashBytes(Encoding.UTF8.GetBytes("skylens-playthrough-v1:" + capture.Playthrough.ToString("N"))).Substring(0, 16);
+            if (cityId != null) parts.Add("playthrough:" + cityId);
             var datasetId = HashBytes(Encoding.UTF8.GetBytes(string.Join("\n", parts))).Substring(0, 16);
             var manifest = new Dictionary<string, object>
             {
@@ -141,7 +156,18 @@ namespace SkylensAtlas.Data
                 ["rasters"] = new Dictionary<string, object> { ["water"] = water },
                 ["datasetId"] = datasetId
             };
+            if (!string.IsNullOrWhiteSpace(capture.CityName))
+            {
+                var cleanCity = capture.CityName.Trim();
+                manifest["cityName"] = cleanCity;
+            }
+            if (cityId != null)
+            {
+                manifest["cityId"] = cityId;
+                manifest["cityIdBasis"] = "playthrough-v1";
+            }
             manifest["zoningSummary"] = capture.ZoningSummary;
+            manifest["residentSummary"] = residentSummary;
             if (supplemental.Count > 0) manifest["supplemental"] = supplemental;
             var published = Path.Combine(snapshotsDirectory, datasetId);
             cancellation.ThrowIfCancellationRequested();

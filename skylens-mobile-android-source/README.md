@@ -1,12 +1,8 @@
-# SKYLENS Mobile（安卓版）
+# SKYLENS Atlas Mobile（安卓版）
 
-在安卓手机上离线查看 SKYLENS MAPS（《城市：天际线 2》模组）导出的城市地图快照。
-功能与电脑版 SKYLENS Desktop 相同：导入快照 → 在“我的地图”里管理 → 点“打开”查看。
-内置与游戏里相同的地图网页，**完全离线**（代码会拒绝所有非本地请求）。
+使用 Android 8.0 或更新版本离线查看 SKYLENS Atlas 和 SKYLENS MAPS 导出的《城市：天际线 2》快照。地图页面随应用安装，使用 Java 和 Android 系统 WebView。游戏地图需要自行导入。
 
-纯原生 Java + WebView，**没有任何第三方依赖**，只使用 Android 系统自带的 API。
-
-v0.1.6 同步随 CS2 模组热修复发版（离线客户端功能与 v0.1.5 一致，包含 3D 真实高程隧道与穿山洞门、公共交通稀疏图寻路重构及隧道驾车修复）。与 v0.1.1 – v0.1.5 签名一致（`versionCode 12`），可直接覆盖安装。尚未在本次发版中进行安卓真机验证。
+v0.3.0-beta.1 的包名为 `io.github.skylens.mobile`，版本码为 23。当前 APK 是沿用原调试签名的本地测试包。正式发布前还需要真机覆盖安装和返回键验证。
 
 ## 一、构建并安装
 
@@ -25,7 +21,7 @@ v0.1.6 同步随 CS2 模组热修复发版（离线客户端功能与 v0.1.5 一
 ```
 产物：`app/build/outputs/apk/debug/app-debug.apk`
 
-导出测试版产物在 `app/build/outputs/apk/exportPreview/app-exportPreview.apk`，包名为 `io.github.skylens.mobile.exportpreview`，有独立地图库，需重新导入地图，不会覆盖旧版。版本号为 `0.1.6-export-preview`。
+导出测试版产物在 `app/build/outputs/apk/exportPreview/app-exportPreview.apk`，包名为 `io.github.skylens.mobile.exportpreview`，有独立地图库，需重新导入地图，不会覆盖旧版。版本号为 `0.3.0-beta.1-export-preview`。
 
 构建时优先使用本地 `.signing/debug.keystore`（不提交到 Git）。请保留此文件，以便以后用同一签名覆盖更新；没有此文件时使用 Android 默认的调试签名配置。签名与已安装旧版不一致时，原包名 APK 不能直接覆盖安装，可先使用并行测试版。
 
@@ -36,11 +32,11 @@ v0.1.6 同步随 CS2 模组热修复发版（离线客户端功能与 v0.1.5 一
 
 ## 二、使用
 
-地图页右下角的“导出图片”支持方形地图 PNG 和地铁示意图 PNG/SVG，可选择图层、线路、分辨率并预览。保存使用系统文档选择器，手机建议先使用 1024 或 2048。共享导出代码的维护方法见 [MAP-EXPORT.md](../skylens-desktop-source/docs/MAP-EXPORT.md)。
-1. 把快照放到手机上（推荐一个 `.zip`；例如你的 `c4653fee929a085b.zip`）。
+地图页的「导出图片」支持多种画幅的地图 PNG 和地铁示意图 PNG/SVG，可选择图层、线路、分辨率并预览。保存使用系统文档选择器，手机建议先使用 1024 或 2048。共享导出代码的维护方法见 [MAP-EXPORT.md](../skylens-desktop-source/docs/MAP-EXPORT.md)。
+1. 将完整或轻量快照 ZIP 保存到手机。
 2. 打开应用，点“选择 ZIP…”（或“选择文件夹…”），选中快照。
-3. 等导入完成（大快照仍可能有数百 MB，保持屏幕常亮），在“我的地图”里点“打开”。会保留高精度道路和用地统计所需的数据；高精度道路文件仅在地图里开启该图层后读取。
-4. 返回键回到地图库。地图库里可以重命名、删除；导入的是副本，不会动原文件。
+3. 在「我的地图库」按名称或快照编号搜索，点击「打开地图」。可在「工具 → 快照」查看图层清单。
+4. 返回键优先收起工具、测距或统计面板，全部收起后返回地图库。重命名或删除只影响本地副本。
 
 **可导入的内容**（自动识别）：快照 ZIP；快照文件夹（游戏的 `ModsData/SkylensAtlas/snapshots/<id>`、自定义导出目录或 `ModsData/CityMap/snapshots/<id>`）；
 已构建 `dist` 里的 `data` 文件夹；包含多个快照的文件夹（全部导入）。

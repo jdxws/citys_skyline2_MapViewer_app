@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { patchNavigation } from './atlas-navigation.mjs'
 import { applyRoadTraffic, indexRoadTurns, roadTurnAdjacency } from './road-turn-routing.mjs'
 
 const marker = '/*skylens-road-turn-routing*/'
@@ -128,6 +129,6 @@ export async function installRoadTurnRouting(target, bundle) {
   const worker = path.join(target, 'assets', 'routing.worker-B8mGiyHX.js')
   const source = await readFile(worker, 'utf8')
   if (!source.includes('strategy:"avoid-traffic"')) return bundle
-  await writeFile(worker, patchRoadTurnWorker(source))
+  await writeFile(worker, patchNavigation(patchRoadTurnWorker(source)))
   return patchRoadTurnBundle(bundle)
 }

@@ -2,6 +2,10 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron')
 const fsp = require('node:fs').promises
 const path = require('node:path')
+// Keep the existing profile (including custom library location, preferences
+// and session storage) when Electron derives a new default from the new name.
+const { useAtlasProfile } = require('../core/profile')
+useAtlasProfile(app)
 const { Library } = require('../core/library')
 const { importPath } = require('../core/importer')
 const { createMapServer, SNAPSHOT_ID } = require('../core/server')
@@ -29,7 +33,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => showLibraryWindow())
   app.whenReady().then(start).catch(error => {
-    dialog.showErrorBox('SKYLENS Desktop 启动失败', String(error?.stack ?? error))
+    dialog.showErrorBox('SKYLENS Atlas Desktop 启动失败', String(error?.stack ?? error))
     app.quit()
   })
   app.on('window-all-closed', () => app.quit())
@@ -71,7 +75,7 @@ function showLibraryWindow() {
     height: 740,
     minWidth: 760,
     minHeight: 560,
-    title: 'SKYLENS Desktop',
+    title: 'SKYLENS Atlas Desktop',
     backgroundColor: '#0e1620',
     icon: ICON,
     show: false,
@@ -103,6 +107,40 @@ async function closeMapWindow(id) {
   await new Promise(resolve => setTimeout(resolve, 300))
 }
 
+// A map uses a fresh port on every launch. Keep preferences in userData,
+// outside the city directory, so exports never include personal notes.
+function preferencePath(id,group) {
+  return path.join(app.getPath('userData'),'atlas',group==='display'?'display.json':id+'.json')
+}
+async function preferences(id) {
+  const load = group => fsp.readFile(preferencePath(id,group),'utf8').then(JSON.parse).catch(()=>null)
+  const [display,places] = await Promise.all([load('display'),load('places')])
+  return {display,places}
+}
+function mapSender(event) {
+  for (const open of mapWindows.values()) {
+    if (open.win.webContents === event.sender && event.senderFrame === event.sender.mainFrame &&
+        event.senderFrame.url === open.server.url) return open
+  }
+}
+ipcMain.on('atlas:initial',event=>{ event.returnValue = mapSender(event)?.preferences || {} })
+let saving = Promise.resolve()
+ipcMain.handle('atlas:save',async (event,group,value)=>{
+  const open = mapSender(event)
+  if (!open || !['display','places'].includes(group)) return false
+  const json = JSON.stringify(value)
+  if (!json || json.length > 512 * 1024) return false
+  const dest = preferencePath(open.server.datasetId,group)
+  saving = saving.then(async()=>{
+    await fsp.mkdir(path.dirname(dest),{recursive:true})
+    await fsp.writeFile(dest+'.tmp',json)
+    await fsp.rename(dest+'.tmp',dest)
+    open.preferences[group] = value
+    return true
+  }).catch(()=>false)
+  return saving
+})
+
 async function openMap(id) {
   if (!SNAPSHOT_ID.test(id)) throw new Error('无效的地图 ID')
   const existing = mapWindows.get(id)
@@ -115,19 +153,19 @@ async function openMap(id) {
   if (!entry) throw new Error('找不到这张地图，可能已被删除')
 
   await ensureSubwayEntrances(library.dataDir(id)) // 旧版本导入的地图没有出入口表，首次打开时补上
-  const server = await createMapServer({ appDir: APP_DIR, dataDir: library.dataDir(id) })
+  const server = await createMapServer({ appDir: APP_DIR, dataDir: library.dataDir(id), library })
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 800,
     minHeight: 560,
-    title: `${entry.name} - SKYLENS Desktop`,
+    title: `${entry.name} - SKYLENS Atlas Desktop`,
     backgroundColor: '#e9ece8',
     icon: ICON,
     show: false,
     webPreferences: { preload: path.join(__dirname, 'map-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   })
-  mapWindows.set(id, { win, server })
+  mapWindows.set(id, { win, server, preferences: await preferences(id) })
   lockNavigation(win.webContents, server.origin)
   win.on('page-title-updated', event => event.preventDefault())
   win.once('ready-to-show', () => win.show())
@@ -191,10 +229,10 @@ function buildMenu() {
 function showAbout() {
   dialog.showMessageBox({
     type: 'info',
-    title: '关于 SKYLENS Desktop',
-    message: `SKYLENS Desktop ${app.getVersion()}`,
+    title: '关于 SKYLENS Atlas Desktop',
+    message: `SKYLENS Atlas Desktop ${app.getVersion()}`,
     detail: [
-      '离线查看《城市：天际线 2》SKYLENS MAPS 导出的城市地图快照。',
+      '离线查看《城市：天际线 2》SKYLENS Atlas 和 SKYLENS MAPS 导出的城市地图快照。',
       '',
       `内置的地图网页来自 SKYLENS MAPS（GPL-3.0-only）：${UPSTREAM}`,
       '本程序同样以 GPL-3.0-only 发布，第三方组件的许可见 THIRD_PARTY_NOTICES.txt。',
@@ -239,6 +277,14 @@ async function runImport(sender, paths) {
 }
 
 function registerIpc() {
+  ipcMain.handle('map:save-preview', async (event, dataUrl) => {
+    const open = mapSender(event)
+    if (!open || typeof dataUrl !== 'string') return false
+    try {
+      await library.update(open.server.datasetId, { preview: dataUrl })
+      return true
+    } catch { return false }
+  })
   ipcMain.handle('map:save-export', async (event, payload) => {
     const open = [...mapWindows.values()].find(item => item.win.webContents === event.sender)
     if (!open || event.senderFrame?.url !== `${open.server.origin}/`) return { error: '请从地图窗口导出图片' }
@@ -283,6 +329,9 @@ function registerIpc() {
   })
   ipcMain.handle('library:rename', async (_event, id, name) => {
     try { assertId(id); return { entry: await library.rename(id, String(name)) } } catch (error) { return failure(error) }
+  })
+  ipcMain.handle('library:pin', async (_event, id, pinned) => {
+    try { assertId(id); return { entry: await library.update(id, { pinned: Boolean(pinned) }) } } catch (error) { return failure(error) }
   })
   ipcMain.handle('library:reveal', async (_event, id) => {
     try { assertId(id); const message = await shell.openPath(library.dataDir(id)); return message ? { error: message } : { ok: true } } catch (error) { return failure(error) }

@@ -942,13 +942,34 @@ const FRAGMENT_SHADER = `
   varying vec3 v_norm;
   varying vec3 v_col;
   uniform vec3 u_sunDir;
+  uniform float u_themeMode;
   void main() {
     vec3 n = normalize(v_norm);
     float ndl = max(dot(n, u_sunDir), 0.0);
     float hemi = 0.5 + 0.5 * n.z;
-    vec3 ambient = mix(vec3(0.46, 0.50, 0.54), vec3(0.76, 0.78, 0.76), hemi);
-    vec3 sun = vec3(1.0, 0.97, 0.90) * (ndl * 0.44);
-    vec3 lit = v_col * (ambient * 0.84 + sun);
+    vec3 col = v_col;
+    vec3 ambient;
+    vec3 sun;
+    if (u_themeMode > 1.5) {
+      // Dark theme: transform bright warm highways into amber gold, standard decks into slate, piers into deep steel.
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      float warm = max(0.0, col.r - col.b);
+      vec3 slate = mix(vec3(0.16, 0.24, 0.28), vec3(0.46, 0.56, 0.60), smoothstep(0.32, 0.95, luma));
+      vec3 amber = vec3(0.82, 0.61, 0.30);
+      col = mix(slate, amber, smoothstep(0.18, 0.52, warm));
+      ambient = mix(vec3(0.36, 0.44, 0.50), vec3(0.70, 0.78, 0.82), hemi);
+      sun = vec3(0.76, 0.88, 0.96) * (ndl * 0.36);
+    } else if (u_themeMode > 0.5) {
+      // Simple theme: minimalist white decks + cool light-stone sides/piers.
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(0.68, 0.72, 0.70), vec3(0.98, 0.985, 0.975), smoothstep(0.42, 0.84, luma));
+      ambient = mix(vec3(0.58, 0.60, 0.61), vec3(0.84, 0.85, 0.84), hemi);
+      sun = vec3(1.0, 1.0, 0.98) * (ndl * 0.30);
+    } else {
+      ambient = mix(vec3(0.46, 0.50, 0.54), vec3(0.76, 0.78, 0.76), hemi);
+      sun = vec3(1.0, 0.97, 0.90) * (ndl * 0.44);
+    }
+    vec3 lit = col * (ambient * 0.86 + sun);
     gl_FragColor = vec4(min(lit, vec3(1.0)), 1.0);
   }
 `
@@ -965,9 +986,9 @@ function compileShader(gl, type, source) {
   return shader
 }
 
-export function create3DRoadLayer(geometry, { id = 'skylens-3d-roads', visibilityCheck = null } = {}) {
+export function create3DRoadLayer(geometry, { id = 'skylens-3d-roads', visibilityCheck = null, theme = null } = {}) {
   let program = null
-  let locPos = -1, locNorm = -1, locCol = -1, locMat = null, locSun = null
+  let locPos = -1, locNorm = -1, locCol = -1, locMat = null, locSun = null, locTheme = null
   let gpuGroups = null
   let mapRef = null
 
@@ -1020,6 +1041,7 @@ export function create3DRoadLayer(geometry, { id = 'skylens-3d-roads', visibilit
       locCol = gl.getAttribLocation(program, 'a_col')
       locMat = gl.getUniformLocation(program, 'u_matrix')
       locSun = gl.getUniformLocation(program, 'u_sunDir')
+      locTheme = gl.getUniformLocation(program, 'u_themeMode')
 
       gpuGroups = {}
       for (const [name, chunks] of Object.entries(geometry.groups)) {
@@ -1047,6 +1069,8 @@ export function create3DRoadLayer(geometry, { id = 'skylens-3d-roads', visibilit
       gl.useProgram(program)
       gl.uniformMatrix4fv(locMat, false, rtcMatrix)
       gl.uniform3fv(locSun, sunDir)
+      const activeTheme = theme || (typeof document !== 'undefined' ? document.documentElement.dataset.atlasTheme : null) || 'standard'
+      gl.uniform1f(locTheme, activeTheme === 'dark' ? 2.0 : activeTheme === 'simple' ? 1.0 : 0.0)
       if (gl.bindVertexArray) gl.bindVertexArray(null)
       gl.disable(gl.BLEND)
       gl.disable(gl.CULL_FACE)

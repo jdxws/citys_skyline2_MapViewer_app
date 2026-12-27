@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('skylens', {
   list: () => ipcRenderer.invoke('library:list'),
   open: id => ipcRenderer.invoke('library:open', id),
   rename: (id, name) => ipcRenderer.invoke('library:rename', id, name),
+  pin: (id, pinned) => ipcRenderer.invoke('library:pin', id, pinned),
   remove: id => ipcRenderer.invoke('library:remove', id),
   reveal: id => ipcRenderer.invoke('library:reveal', id),
   pick: kind => ipcRenderer.invoke('import:pick', kind),

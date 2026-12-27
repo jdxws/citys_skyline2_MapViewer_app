@@ -39,7 +39,7 @@ function resolveInside(base, relative) {
  * @param {{ appDir: string, dataDir: string }} options
  * @returns {Promise<{ port: number, url: string, origin: string, datasetId: string, close: () => Promise<void> }>}
  */
-async function createMapServer({ appDir, dataDir }) {
+async function createMapServer({ appDir, dataDir, library }) {
   const appRoot = path.resolve(appDir)
   const dataRoot = path.resolve(dataDir)
   const manifestText = await fsp.readFile(path.join(dataRoot, 'manifest.json'), 'utf8')
@@ -71,8 +71,24 @@ async function createMapServer({ appDir, dataDir }) {
         return
       }
 
+      if (library && pathname === '/atlas-history.json') {
+        const rows = (await library.list()).map(({id,name,lite,cityId,cityName,cityIdBasis})=>({id,name,lite,cityId,cityName,cityIdBasis}))
+        res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
+        res.end(req.method==='HEAD' ? undefined : JSON.stringify(rows))
+        return
+      }
       let file
-      if (pathname.startsWith(prefix)) {
+      if (library && pathname.startsWith('/atlas-history/')) {
+        const [, , id, ...parts] = pathname.split('/')
+        const relative = parts.join('/')
+        if (!SNAPSHOT_ID.test(id) || !['manifest.json','GeoJSON/Area_Boundary.json','Economy/CityStatistics.json','Economy/DistrictEconomy.json'].includes(relative) || !await library.get(id)) {
+          res.writeHead(404).end()
+          return
+        }
+        const base = await fsp.realpath(library.dataDir(id))
+        file = await fsp.realpath(path.join(base,relative))
+        if (!file.startsWith(base+path.sep)) { res.writeHead(403).end(); return }
+      } else if (pathname.startsWith(prefix)) {
         file = resolveInside(dataRoot, pathname.slice(prefix.length))
       } else {
         if (pathname.endsWith('/')) pathname += 'index.html'

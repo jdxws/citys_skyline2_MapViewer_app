@@ -28,6 +28,7 @@ namespace SkylensAtlas
         internal static readonly ILog Log = LogManager.GetLogger("SkylensAtlas.Mod").SetShowsErrorsInUI(false);
         internal static Mod Current { get; private set; }
         private SkylensAtlasSetting _setting;
+        private UpdateNoticeDialog _updateNotice;
         private bool _exporting;
         private LocalMapServer _server;
         private bool _disposed;
@@ -42,11 +43,13 @@ namespace SkylensAtlas
         private const string NotificationId = "SkylensAtlas.Export";
         private bool _notifying;
         private CancellationTokenSource _jobCancellation;
+        internal const string WebAppUrl = "https://jdxws.github.io/citys_skyline2_MapViewer_app/";
         internal const string WindowsAppDownloadUrl = "https://github.com/jdxws/citys_skyline2_MapViewer_app/releases";
         internal const string AndroidAppDownloadUrl = "https://github.com/jdxws/citys_skyline2_MapViewer_app/releases";
         private string _currentUrl;
         private string _currentSnapshot;
         private string _currentSnapshotPath;
+        private string _archivePath;
         internal string Phase { get; private set; } = "idle";
         internal string Message { get; private set; } = "Load a city to export its map.";
         internal bool CanReopen => _wasPlayable && !_exporting && _currentUrl != null;
@@ -186,6 +189,7 @@ namespace SkylensAtlas
                     localization.AddSource(localeId, new SkylensAtlasLocale(_setting, localeId));
             }
             updateSystem.UpdateAt<SkylensAtlasUISystem>(SystemUpdatePhase.UIUpdate);
+            _updateNotice = new UpdateNoticeDialog(this);
             var dataRoot = GetDefaultDataRoot();
             var configuredSnapshots = GetSnapshotsDirectory();
             var defaultSnapshots = GetDefaultSnapshotsDirectory();
@@ -201,7 +205,7 @@ namespace SkylensAtlas
                 }
                 catch (Exception ex) { Log.Warn("Snapshot cleanup failed: " + ex); }
             });
-            Log.Info("SKYLENS Atlas loaded; export directory: " + configuredSnapshots);
+            Log.Info("SKYLENS Atlas loaded (" + typeof(Mod).Assembly.GetName().Version + "); export directory: " + configuredSnapshots);
         }
 
         public void OnDispose()
@@ -214,6 +218,7 @@ namespace SkylensAtlas
             _jobCancellation?.Cancel();
             _exportRequested = false;
             Current = null;
+            _updateNotice = null;
             _server?.Dispose();
             _server = null;
             if (_setting != null)
@@ -247,6 +252,12 @@ namespace SkylensAtlas
             ShowProgress(0);
         }
 
+        internal void TickMainMenu(bool inMainMenu)
+        {
+            if (_disposed) return;
+            _updateNotice?.Tick(inMainMenu);
+        }
+
         internal void Tick(bool playable, World world)
         {
             if (_disposed) return;
@@ -261,6 +272,7 @@ namespace SkylensAtlas
                 _currentUrl = null;
                 _currentSnapshot = null;
                 _currentSnapshotPath = null;
+                _archivePath = null;
                 _server?.ClearCurrent();
                 SetState("idle", "Load a city to export its map.");
             }
@@ -305,6 +317,7 @@ namespace SkylensAtlas
                 : percent < 75 ? (zh ? "生成用地分区" : ko ? "용도지역 생성 중" : "Generating zoning")
                 : percent < 90 ? (zh ? "写入并校验文件" : ko ? "파일 저장 및 확인 중" : "Writing and checking files")
                 : percent < 94 ? (zh ? "生成水域" : ko ? "수역 생성 중" : "Generating water mask")
+                : percent == 99 ? (zh ? "正在压缩 ZIP" : ko ? "ZIP 압축 중" : "Compressing ZIP")
                 : (zh ? "整理快照" : ko ? "스냅샷 마무리 중" : "Finishing snapshot");
             var message = percent + "%  " + stage;
             SetState(percent == 0 ? "queued" : percent < 45 ? "exporting" : "preparing", message);
@@ -385,12 +398,25 @@ namespace SkylensAtlas
                 ShowProgress(45);
                 var stagingPath = path;
                 var cleanup = _housekeeping;
+                var zip = _setting?.CreateZip == true;
+                var lite = _setting?.LiteZip == true;
                 _preparation = Task.Run(() =>
                 {
                     try
                     {
                         cleanup?.Wait(cancellation);
-                        return SnapshotBuilder.Prepare(stagingPath, snapshotsDirectory, capture, cancellation);
+                        var result = SnapshotBuilder.Prepare(stagingPath, snapshotsDirectory, capture, cancellation);
+                        if (zip)
+                        {
+                            capture.Progress = 99;
+                            try { result.ArchivePath = SnapshotArchive.Create(result.Path, lite, capture.ZoningSummary, cancellation); }
+                            catch (Exception ex) when (!(ex is OperationCanceledException))
+                            {
+                                result.ArchiveFailed = true;
+                                Log.Warn("Snapshot ready but ZIP creation failed: " + ex.Message);
+                            }
+                        }
+                        return result;
                     }
                     finally { DeleteStaging(stagingPath); }
                 });
@@ -435,10 +461,14 @@ namespace SkylensAtlas
                 _currentUrl = _server.Publish(normalizedPath);
                 _currentSnapshot = Path.GetFileName(normalizedPath);
                 _currentSnapshotPath = normalizedPath;
+                _archivePath = snapshot.ArchivePath;
                 SetState("ready", "Map ready: " + _currentSnapshot +
+                    (snapshot.ArchiveFailed ? " · ZIP failed" : _archivePath == null ? "" : " · " + Path.GetFileName(_archivePath)) +
                     (snapshot.Warnings > 0 ? " (" + snapshot.Warnings + " optional output warnings)" : ""));
                 CloseProgress(ProgressState.Complete);
                 Log.Info("SKYLENS Atlas snapshot ready: " + normalizedPath);
+                if (_archivePath != null)
+                    Log.Info("SKYLENS Atlas ZIP ready: " + _archivePath);
                 OpenBrowser();
             }
             catch (Exception ex)
@@ -484,7 +514,7 @@ namespace SkylensAtlas
                     if (Directory.Exists(normalizedSnapshot) &&
                         normalizedSnapshot.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
                     {
-                        targetToSelect = normalizedSnapshot;
+                        targetToSelect = File.Exists(_archivePath) ? _archivePath : normalizedSnapshot;
                     }
                 }
 
@@ -512,6 +542,8 @@ namespace SkylensAtlas
                 Log.Warn("SKYLENS Atlas open folder failed: " + ex);
             }
         }
+
+        internal void OpenWebApp() => OpenExternalUrl(WebAppUrl, "SKYLENS Atlas Web");
 
         internal void OpenWindowsAppDownload() => OpenExternalUrl(WindowsAppDownloadUrl, "Windows app download");
 

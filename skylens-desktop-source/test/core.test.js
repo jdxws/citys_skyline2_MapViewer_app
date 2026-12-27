@@ -39,6 +39,49 @@ async function makeLibrary() {
   return lib
 }
 
+test('轻量快照、完整快照在桌面地图库共存，重命名保留轻量标识', async () => {
+  const lib = await makeLibrary()
+  const root = await tmp('pair')
+  const full = await makeSnapshot(path.join(root,'full'))
+  const lite = await makeSnapshot(path.join(root,'lite'),'bbbbbbbbbbbbbbbb')
+  const manifestFile = path.join(lite,'manifest.json')
+  const manifest = JSON.parse(await fs.readFile(manifestFile,'utf8'))
+  manifest.archiveProfile = 'lite-v1'
+  manifest.sourceDatasetId = 'aaaaaaaaaaaaaaaa'
+  for (const key of ['Network_Boundary.json','Zoning_Boundary.json']) {
+    await fs.unlink(path.join(lite,'GeoJSON',key))
+    delete manifest.files[key]
+  }
+  await fs.writeFile(manifestFile,JSON.stringify(manifest))
+  const [a] = await importPath(full,lib)
+  const [b] = await importPath(lite,lib)
+  assert.equal(a.lite,false)
+  assert.equal(b.lite,true)
+  await lib.rename(b.id,'测试轻量')
+  assert.equal((await lib.get(b.id)).lite,true)
+  assert.equal((await lib.get(a.id)).name,'full')
+  assert.equal((await lib.list()).length,2)
+})
+
+test('history access only serves the four summary files for imported snapshots',async t=>{
+  const lib=await makeLibrary()
+  const root=await tmp('atlas-history')
+  const a=await makeSnapshot(path.join(root,'one'),'aaaaaaaaaaaaaaaa')
+  const b=await makeSnapshot(path.join(root,'two'),'bbbbbbbbbbbbbbbb')
+  await importPath(a,lib)
+  await importPath(b,lib)
+  const server=await createMapServer({appDir:root,dataDir:lib.dataDir('aaaaaaaaaaaaaaaa'),library:lib})
+  t.after(()=>server.close())
+  const list=await fetch(server.url+'atlas-history.json').then(r=>r.json())
+  assert.equal(list.length,2)
+  assert.ok(list.every(row=>!('source' in row)))
+  const base=server.url+'atlas-history/bbbbbbbbbbbbbbbb/'
+  assert.equal((await fetch(base+'GeoJSON/Area_Boundary.json')).status,200)
+  assert.equal((await fetch(base+'GeoJSON/Building_Boundary.json')).status,404)
+  await lib.remove('bbbbbbbbbbbbbbbb')
+  assert.equal((await fetch(base+'manifest.json')).status,404)
+})
+
 test('findSnapshots：直接目录、dist/data、多层嵌套、无关目录', async () => {
   const root = await tmp('find')
   await makeSnapshot(path.join(root, 'direct'))

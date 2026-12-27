@@ -4,35 +4,35 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SKYLENS Desktop</title>
+  <title>SKYLENS Atlas Desktop</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="28" height="28">
-          <path d="M16 4 28 10.5 16 17 4 10.5z" fill="#7ee0c6"/>
-          <path d="M4 15.5 16 22 28 15.5" fill="none" stroke="#3fb8a0" stroke-width="2.4" stroke-linejoin="round"/>
-          <path d="M4 20.5 16 27 28 20.5" fill="none" stroke="#2a8a7a" stroke-width="2.4" stroke-linejoin="round"/>
-        </svg>
-      </div>
+      <img class="logo" alt="" src="../../assets/icon.png" />
       <div class="brand-copy">
         <div class="brand-title">
-          <h1>SKYLENS Desktop</h1>
+          <h1>SKYLENS Atlas Desktop</h1>
           <span id="appVersion" class="version-pill hidden"></span>
         </div>
         <p>离线浏览《城市：天际线 2》城市地图、3D 地形、路线与统计快照</p>
       </div>
     </div>
-    <div class="top-actions" id="topActions">
-      <button id="topPickFolder" class="btn primary" type="button">导入文件夹…</button>
-      <button id="topPickZip" class="btn" type="button">导入 ZIP…</button>
+    <div class="top-right">
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button id="langZh" type="button" aria-pressed="true">中文</button>
+        <button id="langEn" type="button" aria-pressed="false">EN</button>
+      </div>
+      <div class="top-actions" id="topActions">
+        <button id="topPickFolder" class="btn primary" type="button">导入文件夹…</button>
+        <button id="topPickZip" class="btn" type="button">导入 ZIP…</button>
+      </div>
     </div>
   </header>
 
   <main>
-    <section id="drop" class="drop" tabindex="0" aria-label="导入地图">
+    <section id="drop" class="drop" tabindex="0" aria-label="拖放地图，或按回车选择 ZIP">
       <div class="drop-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
       </div>
@@ -49,11 +49,16 @@
     <section class="library-section">
       <div class="section-head">
         <div class="section-title">
-          <h3>我的地图</h3>
-          <span id="count" class="count-pill hidden"></span>
+          <h3>我的地图库</h3>
+          <span id="count" role="status" class="count-pill hidden"></span>
         </div>
         <span class="muted small section-tip">双击地图卡片可直接打开</span>
       </div>
+      <div id="filters" class="library-tools hidden">
+        <input id="query" type="search" placeholder="搜索地图名称或快照编号" aria-label="搜索地图名称或快照编号" autocomplete="off" />
+        <select id="sort" aria-label="地图排序"><option value="time">最近导入</option><option value="name">按名称</option><option value="bytes">从大到小</option></select>
+      </div>
+      <div id="noMatch" class="empty hidden">没有匹配的地图。<button id="clear" class="btn small">清空搜索</button></div>
       <div id="list" class="list"></div>
       <div id="empty" class="empty hidden">还没有导入任何地图。把快照拖进上面的区域，或点击按钮开始。</div>
     </section>
@@ -64,7 +69,7 @@
     <button id="changeLibrary" class="btn small ghost" type="button">更改存储位置…</button>
   </footer>
 
-  <div id="overlay" class="overlay hidden" role="alertdialog" aria-live="polite">
+  <div id="overlay" class="overlay hidden" role="status" aria-live="polite" aria-labelledby="progressTitle">
     <div class="card progress">
       <div class="progress-head">
         <h3 id="progressTitle">正在导入…</h3>
@@ -76,10 +81,10 @@
     </div>
   </div>
 
-  <dialog id="renameDialog">
+  <dialog id="renameDialog" aria-label="重命名地图">
     <form method="dialog" id="renameForm">
       <h3>重命名地图</h3>
-      <input id="renameInput" type="text" maxlength="80" autocomplete="off" />
+      <input id="renameInput" aria-label="地图名称" type="text" maxlength="80" autocomplete="off" />
       <div class="dialog-actions">
         <button class="btn" value="cancel" type="submit" formnovalidate>取消</button>
         <button class="btn primary" value="ok" type="submit">保存</button>

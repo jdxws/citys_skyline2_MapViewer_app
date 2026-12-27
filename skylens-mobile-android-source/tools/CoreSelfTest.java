@@ -56,6 +56,9 @@ public class CoreSelfTest {
 
     public static void main(String[] args) throws Exception {
         File zip = new File(args[0]);
+        // Keep the original regression fixture and test the paired 0.3.0 city as well.
+        boolean paired = zip.getName().equals("65d51b1760d6705e.zip");
+        String expectedId = paired ? "65d51b1760d6705e" : "c4653fee929a085b";
         File webDir = new File(args.length > 1 ? args[1] : "app/src/main/assets/web");
 
         // 1. 导入真实 ZIP
@@ -71,13 +74,15 @@ public class CoreSelfTest {
             });
         }
         MapEntry e = entries.get(0);
-        check("ZIP 导入：ID", e.id.equals("c4653fee929a085b"), e.id);
-        check("ZIP 导入：统计", e.buildings == 9164 && e.roads == 7628 && e.pois == 5307 && e.routes == 18,
+        check("ZIP 导入：ID", e.id.equals(expectedId), e.id);
+        check("ZIP 导入：统计", paired
+                ? e.buildings == 10686 && e.roads == 6647 && e.pois == 6933 && e.routes == 24
+                : e.buildings == 9164 && e.roads == 7628 && e.pois == 5307 && e.routes == 18,
                 e.buildings + "/" + e.roads + "/" + e.pois + "/" + e.routes);
         check("ZIP 导入：默认名称（哈希文件名→城市地图…）", e.name.startsWith("城市地图 "), e.name);
         File entranceTable = new File(lib.dataDir(e.id), "GeoJSON/Subway_Station_Entrances.json");
         check("ZIP 导入：补生成了地铁出入口表", entranceTable.isFile() && entranceTable.length() > 1000, Long.toString(entranceTable.length()));
-        check("ZIP 导入：大小 = 原始快照 + 出入口表", e.bytes == 379729533L + entranceTable.length(), Long.toString(e.bytes));
+        check("ZIP 导入：大小 = 原始快照 + 出入口表", e.bytes == (paired ? 286617556L : 379729533L) + entranceTable.length(), Long.toString(e.bytes));
         check("ZIP 导入：耗时", true, (System.currentTimeMillis() - t0) + " ms，进度回调 " + messages.size() + " 次，末条 “" + messages.get(messages.size() - 1) + "”");
         check("ZIP 导入：临时目录已清理", new File(lib.baseDir(), "staging").list().length == 0, "");
 
@@ -98,18 +103,18 @@ public class CoreSelfTest {
             return f.isFile() ? new FileInputStream(f) : null;
         }, lib.dataDir(e.id));
         check("Router：session.json", read(router.resolve("/session.json").stream).equals(
-                "{\"snapshotId\":\"c4653fee929a085b\",\"dataRoot\":\"snapshots/c4653fee929a085b/\"}"), "");
+                "{\"snapshotId\":\"" + expectedId + "\",\"dataRoot\":\"snapshots/" + expectedId + "/\"}"), "");
         MapRouter.Resource index = router.resolve("/");
         check("Router：首页", index.status == 200 && index.mime.equals("text/html") && read(index.stream).contains("<div id=\"root\">"), "");
         String jsName = new File(webDir, "assets").list((d, n) -> n.endsWith(".js"))[0];
         MapRouter.Resource js = router.resolve("/assets/" + jsName);
         check("Router：JS MIME（模块脚本必须是 text/javascript）", js.status == 200 && js.mime.equals("text/javascript") && "utf-8".equals(js.charset), js.mime);
         js.stream.close();
-        MapRouter.Resource zoning = router.resolve("/snapshots/c4653fee929a085b/GeoJSON/Zoning_Boundary.json");
-        check("Router：255 MB 数据文件以流返回", zoning.status == 200 && zoning.mime.equals("application/json") && zoning.length == 255391711L, "length=" + zoning.length);
+        MapRouter.Resource zoning = router.resolve("/snapshots/" + expectedId + "/GeoJSON/Zoning_Boundary.json");
+        check("Router：大文件以流返回", zoning.status == 200 && zoning.mime.equals("application/json") && zoning.length == (paired ? 139669146L : 255391711L), "length=" + zoning.length);
         zoning.stream.close();
-        check("Router：水体图 PNG", router.resolve("/snapshots/c4653fee929a085b/water-mask.png").mime.equals("image/png"), "");
-        String[] bad = {"/snapshots/c4653fee929a085b/../../meta/c4653fee929a085b.properties", "/snapshots/c4653fee929a085b/../x",
+        check("Router：水体图 PNG", router.resolve("/snapshots/" + expectedId + "/water-mask.png").mime.equals("image/png"), "");
+        String[] bad = {"/snapshots/" + expectedId + "/../../meta/" + expectedId + ".properties", "/snapshots/" + expectedId + "/../x",
                 "/assets/../../../etc/passwd", "/snapshots/0000000000000000/manifest.json", "/nope.js", "/assets\\..\\x"};
         for (String p : bad) {
             int s = router.resolve(p).status;

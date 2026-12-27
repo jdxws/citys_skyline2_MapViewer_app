@@ -1,12 +1,14 @@
 # 地图图片与地铁线路导出
 
-Windows 和 Android 的地图页右下角都有“导出图片”按钮。
+Windows、Android、模组网页及独立网页版均提供「导出图片」工具。
 
-1. 选择“城市地图”或“地铁线路示意图”。
-2. 选择 1024、2048、4096、8192 的方形分辨率，或输入 256–8192 的自定义整数边长。实际可用尺寸受设备 GPU 和内存限制，手机建议从 1024 或 2048 开始。
-3. 城市地图可以选择当前视野（完整包含原视野并适配方形）或全城道路范围，勾选水体、建筑、道路、铁路、步道、绿地、行政区、设施图标、站点和文字，以及具体交通线路。线路图例可单独关闭。全城范围按道路中心线边界确定。
-4. 地铁示意图可以选择具体地铁线路、站名和图例开关、标准/精细质量、布局种子，输出 PNG 或 SVG。地铁示意图复用 `generate-metro-map.mjs` 的线路识别、环线合并、站点布局和 SVG 绘制算法；网页模式只绘制线路及站点，不加载 CLI 的山体与河流背景。站名相同会被视作同一站，站间距离不按真实比例。
-5. 点击“生成预览”，确认后点击“保存图片…”。更改选项会使旧预览失效；生成期间可取消。Windows 打开“另存为”窗口，Android 打开系统文档保存窗口，不需要额外的存储权限。
+1. 选择城市地图或地铁线路示意图。长边支持 256–8192 像素。移动端 PNG 上限为 4096 像素，报告内存不超过 4 GB 时为 2048 像素。A4 代表宽高比，实际打印精度取决于输出尺寸。
+2. 城市地图支持当前视野、全城道路、当前 3D 视角和框选矩形。选择「框选矩形区域 → 在地图上框选」，拖动鼠标或手指画框后确认。也可以用方向键移动，按住 Shift 加方向键更改大小。2D 结果以正北朝上完整包含范围，画幅比例不同时可能带出周边内容。
+3. 选择 1:1、4:3、16:9、9:16、A4 横竖版或自定义宽高比。可添加标题、指北针、比例尺、图例和导出时间。比例尺按中心附近的地图距离估算，透视图其他位置比例不同。选择透明 PNG 时，地形、水体等填充图层仍会绘制，可按需取消勾选。
+4. 地铁示意图提供自适应和预设画幅、晴昼和夜行主题、PNG 和 SVG。可选线路、站名、图例、质量、种子和地形水系底图。新版优先按站序连接，旧图按几何识别。同名站按一个站展示。双圈是换乘，方框是终点，换乘站优先使用双圈。底图和站距只作示意。
+5. 点击「生成预览」后检查图片，再点击「保存图片」。修改选项将清除预览。Windows 和 Android 使用系统保存窗口，网页版通过浏览器下载。手机建议先选 1024 或 2048 像素。
+
+在「城市数据 → 图表」里，点击图表下方的「保存 PNG」可单独导出图表。趋势曲线只包含有时间和观测值的记录。要查看多个时期，请通过「选快照」手动选择同一城市的不同快照。
 
 ## 构建与维护
 
@@ -23,7 +25,10 @@ Windows 和 Android 的地图页右下角都有“导出图片”按钮。
 ```js
 const image = await window.skylensExport.renderMap({
   size: 2048,
-  extent: 'city', // 'view' 使用当前视野
+  extent: 'city', // region 还需 bounds: [[west, south], [east, north]]
+  aspect: '16:9', // square、4:3、9:16、a4、a4-wide 或 custom（另传 ratio）
+  mapTitle: '城市路网', north: true, scale: true, mapLegend: true,
+  paper: 'color', paperColor: '#f4efe1', // clear 表示透明
   groups: ['water', 'parks', 'buildings', 'roads', 'tracks', 'labels'],
   routeKeys: [],
   legend: true,
@@ -32,7 +37,7 @@ const image = await window.skylensExport.renderMap({
 await window.skylensExport.save(image, 'city.png')
 ```
 
-`groups` 可用值：`water`, `parks`, `buildings`, `roads`, `tracks`, `paths`, `waterways`, `districts`, `pois`, `stops`, `labels`。线路键由快照中每条线路的 `Transport + '|' + Route + '|' + Name` 组成；三部分未定义时使用空字符串。
+可用的 `groups` 包括 `terrain`, `traffic`, `water`, `parks`, `buildings`, `roads`, `tracks`, `paths`, `waterways`, `districts`, `pois`, `stops`, `labels`。线路键由快照中每条线路的 `Transport + '|' + Route + '|' + Name` 组成；三部分未定义时使用空字符串。
 
 ```js
 const image = await window.skylensExport.renderMetro({

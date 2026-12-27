@@ -1,3 +1,4 @@
+export { indicators, populationText } from './atlas-metrics.mjs'
 export { renderCityStatistics } from './snapshot-city-statistics.mjs'
 
 export function readZoningSummary(manifest) {
@@ -30,20 +31,20 @@ export async function readEconomicSnapshots(root) {
       load(extra?.economy, 'Economy/DistrictEconomy.json', data => data.history || data.districts),
       load(extra?.cityStatistics, 'Economy/CityStatistics.json', data => data.demographics || data.finance),
     ])
-    return { economy, cityStatistics, zoningSummary: readZoningSummary(manifest) }
+    return { economy, cityStatistics, residentSummary: manifest?.residentSummary, zoningSummary: readZoningSummary(manifest) }
   } catch { return {} }
 }
 
 const groups = [
   [['人口与用地', 'Population and land', '인구와 토지'], [
-    ['Population', '人口', 'Population', '인구'],
+    ['Population', '统计局人口', 'Bureau population', '통계국 인구'],
     ['HouseholdCount', '家庭户数', 'Households', '가구 수'],
     ['AreaKm2', '面积（km²）', 'Area (km²)', '면적 (km²)'],
     ['PopulationDensity', '人口密度（人/km²）', 'Population density (/km²)', '인구 밀도 (/km²)'],
   ]],
   [['经济与税收', 'Economy and taxes', '경제와 세금'], [
     ['GDP', 'GDP（当前指标）', 'GDP (current indicator)', 'GDP (현재 지표)'],
-    ['GDPPerCapita', '人均 GDP', 'GDP per resident', '1인당 GDP'],
+    ['GDPPerCapita', '人均 GDP（原值）', 'GDP per resident (source)', '1인당 GDP (원본)'],
     ['GDPPerKm2', '地均 GDP（每 km²）', 'GDP per km²', 'km²당 GDP'],
     ['TotalIncome', '总收入', 'Total income', '총소득'],
     ['IncomePerCapita', '人均收入', 'Income per resident', '1인당 소득'],
@@ -66,7 +67,7 @@ const groups = [
   ]],
 ]
 
-export function renderEconomy(snapshot, lang) {
+export function renderEconomy(snapshot, lang, mapped) {
   const text = (zh, en, ko) => ({ zh, en, ko })[lang.split('-')[0]] ?? en
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 0 })
   const precise = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 })
@@ -83,6 +84,9 @@ export function renderEconomy(snapshot, lang) {
   }
   append(root, 'h3', text('统计局', 'Bureau of Statistics', '통계국'), 'skylens-insights-section')
   append(root, 'h4', text('GDP 采样', 'GDP observations', 'GDP 관측'), 'skylens-insights-section')
+  append(root, 'p', text('本节保留统计局原始数据。下方的样本人口、收入和各项人均值使用统计局自身的口径。',
+    'This section preserves the Bureau’s population samples, income and per-capita figures.',
+    '이 섹션은 통계국의 표본 인구와 소득, 1인당 수치를 그대로 표시합니다.'), 'skylens-insights-note')
   const observed = Number.isFinite(data.ObservedDays) ? data.ObservedDays : 0
   if (data.CurrentYear > 0) append(root, 'p', text(
     `游戏年份 ${data.CurrentYear} · 已观测 ${observed} / ${data.DaysPerYear || '—'} 天。全年预估随采样变化。`,
@@ -161,6 +165,19 @@ export function renderEconomy(snapshot, lang) {
       append(card, 'dt', label, 'skylens-insights-label')
       append(card, 'dd', typeof value === 'number' ? valueText(value) : value == null ? '—' : String(value), 'skylens-insights-value')
     }
+    // Only join by a unique district name on both sides. Never overwrite
+    // the Bureau's original series or recompute a past observation.
+    const matches = mapped?.filtered ? mapped.rows.filter(r => r.name && r.name === item.Name) : []
+    if (matches.length === 1 && items.filter(x => x.Name === item.Name).length === 1) {
+      const district = matches[0]
+      append(metrics, 'h5', text('Atlas · 按分区有效居民计算','Atlas · resident-based figures','Atlas · 지역 유효 주민 기준'), 'skylens-insights-section')
+      const list = append(metrics, 'dl', '', 'skylens-insights-grid')
+      metric(list,text('分区居民','District residents','지역 주민'),district.residents)
+      metric(list,text('人口密度（人/km²）','People / km²','인구 / km²'),district.density)
+      metric(list,text('平均年龄','Mean age','평균 연령'),district.age)
+      metric(list,text('人均 GDP','GDP per resident','1인당 GDP'),district.gdpPerCapita)
+    }
+    append(metrics, 'h5', text('统计局 · 原始指标','Bureau · source figures','통계국 · 원본 지표'), 'skylens-insights-section')
     for (const [title, entries] of groups) {
       append(metrics, 'h5', text(...title), 'skylens-insights-section')
       const list = append(metrics, 'dl', '', 'skylens-insights-grid')

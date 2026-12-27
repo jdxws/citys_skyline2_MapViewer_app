@@ -23,6 +23,7 @@ namespace SkylensAtlas.UI
             var mod = Mod.Current;
             if (mod == null) return;
             var manager = GameManager.instance;
+            mod.TickMainMenu(manager != null && manager.gameMode == GameMode.MainMenu && !manager.isGameLoading);
             mod.Tick(manager != null && manager.gameMode == GameMode.Game && !manager.isGameLoading, World);
         }
 

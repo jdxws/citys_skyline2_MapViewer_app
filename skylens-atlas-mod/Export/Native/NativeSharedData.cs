@@ -169,7 +169,7 @@ namespace SkylensAtlas.Export.Native
         internal int ResidentFemale;
         internal int ResidentMale;
         internal long Wage;
-        internal float AgeSum;
+        internal double AgeSum;
 
         internal double GetAverageAge()
         {
@@ -893,15 +893,9 @@ namespace SkylensAtlas.Export.Native
                 }
             }
 
-            // 2. Collect citizen prefab sex lookup.
-            var isMaleByCitizenPrefab = new Dictionary<Entity, bool>();
-            using (var citizenPrefabQuery = EntityManager.CreateEntityQuery(ComponentType.ReadOnly<CitizenData>()))
-            {
-                using var prefabs = citizenPrefabQuery.ToEntityArray(Allocator.Temp);
-                using var datas = citizenPrefabQuery.ToComponentDataArray<CitizenData>(Allocator.Temp);
-                for (var i = 0; i < prefabs.Length; i++)
-                    isMaleByCitizenPrefab[prefabs[i]] = datas[i].m_Male;
-            }
+            // 2. Count a resident only once during a tenancy change. Entity indexes
+            // are stable during this synchronous capture. Nothing per citizen is serialized.
+            var counted = new System.Collections.BitArray(0);
 
             // 3. Read economy & time singletons safely.
             var economyParameter = default(EconomyParameterData);
@@ -999,6 +993,12 @@ namespace SkylensAtlas.Export.Native
                         if (TryGetReadOnlyBuffer(renter, out DynamicBuffer<Employee> renterEmployees))
                             stat.Employee += renterEmployees.Length;
 
+                        // A household can still be in a former building's renter buffer.
+                        if (EntityManager.HasComponent<Household>(renter) &&
+                            TryGetComponent(renter, out PropertyRenter tenancy) &&
+                            tenancy.m_Property != Entity.Null && tenancy.m_Property != building)
+                            continue;
+
                         if (EntityManager.HasComponent<Household>(renter))
                             stat.Household++;
 
@@ -1007,20 +1007,22 @@ namespace SkylensAtlas.Export.Native
                             for (var c = 0; c < citizens.Length; c++)
                             {
                                 var citizen = citizens[c].m_Citizen;
-                                if (!IsCitizenAlive(citizen))
+                                if (!TryGetComponent(citizen, out Citizen citizenComponent) ||
+                                    !TryGetComponent(citizen, out HouseholdMember member) || member.m_Household != renter ||
+                                    EntityManager.HasComponent<Deleted>(citizen) || EntityManager.HasComponent<Temp>(citizen))
                                     continue;
 
-                                if (!TryGetComponent(citizen, out PrefabRef citizenPrefab) ||
-                                    !isMaleByCitizenPrefab.TryGetValue(citizenPrefab.m_Prefab, out var isMale))
-                                {
-                                    continue;
-                                }
+                                TryGetComponent(citizen, out HealthProblem health);
+                                if (!IsResident(citizenComponent.m_State, health)) continue;
 
-                                if (!TryGetComponent(citizen, out Citizen citizenComponent))
-                                    continue;
+                                int index = citizen.Index;
+                                if (index >= counted.Length)
+                                    counted.Length = Math.Max(index + 1, Math.Max(1024, counted.Length * 2));
+                                if (counted[index]) continue;
+                                counted[index] = true;
 
                                 stat.AgeSum += citizenComponent.GetAgeInDays(currentFrame, timeData);
-                                if (isMale) stat.ResidentMale++;
+                                if ((citizenComponent.m_State & CitizenFlags.Male) != 0) stat.ResidentMale++;
                                 else stat.ResidentFemale++;
 
                                 if (TryGetComponent(citizen, out Worker workerData) &&
@@ -1062,29 +1064,18 @@ namespace SkylensAtlas.Export.Native
                 else
                     stat.Address = new NativeAddress(district, Entity.Null, 0);
 
+                Capture.BuildingResidents += stat.ResidentMale + stat.ResidentFemale;
                 BuildingStats.Add(stat);
                 BuildingStatsByEntity[building] = stat;
             }
         }
 
-        private bool IsCitizenAlive(Entity citizen)
+        // Same inclusion flags and death check as CountHouseholdDataSystem.CountCitizensJob.
+        // A valid homeless citizen still belongs to the city, but may have no home to map.
+        internal static bool IsResident(CitizenFlags state, HealthProblem health)
         {
-            if (citizen == Entity.Null || !EntityManager.Exists(citizen))
-                return false;
-
-            if (TryGetComponent(citizen, out HealthProblem healthProblem) &&
-                (healthProblem.m_Flags & HealthProblemFlags.Dead) != 0)
-            {
-                return false;
-            }
-
-            if (TryGetComponent(citizen, out TravelPurpose travelPurpose))
-            {
-                var purpose = travelPurpose.m_Purpose;
-                return purpose != Purpose.Deathcare && purpose != Purpose.InDeathcare;
-            }
-
-            return true;
+            const CitizenFlags mask = CitizenFlags.ValidCitizen | CitizenFlags.Tourist | CitizenFlags.Commuter;
+            return (state & mask) == CitizenFlags.ValidCitizen && !Game.Citizens.CitizenUtils.IsDead(health);
         }
     }
 }

@@ -19,6 +19,22 @@ class Library {
     // 清理上次异常退出时遗留的临时目录
     await fsp.rm(this.stagingDir, { recursive: true, force: true })
     await fsp.mkdir(this.stagingDir, { recursive: true })
+    // Upgrade pre-0.3 indexes in place, without reimporting geometry or losing user fields.
+    const { snapshotMetadata } = require('./importer')
+    const maps = await this._read()
+    let changed = false
+    for (const entry of maps) {
+      if (!SNAPSHOT_ID.test(entry?.id ?? '') ||
+          (entry.capabilities && typeof entry.lite === 'boolean' && (!entry.lite || entry.sourceId))) continue
+      try {
+        const raw = await fsp.readFile(path.join(this.dataDir(entry.id), 'manifest.json'), 'utf8')
+        const manifest = JSON.parse(raw.replace(/^\uFEFF/, ''))
+        if (manifest.datasetId !== entry.id) continue
+        Object.assign(entry, snapshotMetadata(manifest))
+        changed = true
+      } catch { /* Leave missing or damaged maps untouched. */ }
+    }
+    if (changed) await this._write(maps)
   }
 
   newStagingDir() {
@@ -60,7 +76,7 @@ class Library {
       const ok = await fsp.stat(path.join(this.mapsDir, entry.id, 'manifest.json')).then(() => true, () => false)
       if (ok) present.push(entry)
     }
-    return present.sort((a, b) => String(b.importedAt).localeCompare(String(a.importedAt)))
+    return present.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || String(b.importedAt).localeCompare(String(a.importedAt)))
   }
 
   async get(id) {
@@ -113,6 +129,20 @@ class Library {
       const entry = maps.find(item => item.id === id)
       if (!entry) throw new Error('找不到这张地图')
       entry.name = clean
+      await this._write(maps)
+      return entry
+    })
+  }
+
+  update(id, patch = {}) {
+    return this._locked(async () => {
+      const maps = await this._read()
+      const entry = maps.find(item => item.id === id)
+      if (!entry) throw new Error('找不到这张地图')
+      if (typeof patch.pinned === 'boolean') entry.pinned = patch.pinned
+      if (typeof patch.preview === 'string' && /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(patch.preview) && patch.preview.length <= 180_000) {
+        entry.preview = patch.preview
+      }
       await this._write(maps)
       return entry
     })

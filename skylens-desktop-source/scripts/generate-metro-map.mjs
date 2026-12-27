@@ -51,6 +51,34 @@ function mulberry32(seed) {
 }
 
 // ======================================================================= 1. 提取线路与站点
+// A vehicle often cycles back to its origin even on a regular out-and-back line.
+// Trace the unique links between named stops, keeping the return to a loop junction.
+function orderedMetro(p,byId) {
+  const ids=p.StopOrder
+  if(!Array.isArray(ids)||ids.length<2||ids.length>4096||
+    (Number.isFinite(p.Stop)&&ids.length!==p.Stop))return null
+  const names=ids.map(id=>byId.get(id)?.name)
+  if(names.some(name=>!name))return null
+  const graph=new Map(names.map(name=>[name,new Set()]))
+  for(let i=1;i<names.length+(p.Cyclic===true?1:0);i++){
+    const a=names[i-1], b=names[i%names.length]
+    if(a!==b){graph.get(a).add(b);graph.get(b).add(a)}
+  }
+  if(graph.size<2)return null
+  const ends=[...graph.keys()].filter(name=>graph.get(name).size===1)
+  const ring=!ends.length&&[...graph.values()].every(neighbors=>neighbors.size===2)
+  const sequence=[ends[0]??names[0]]
+  while(graph.get(sequence.at(-1)).size){
+    const here=sequence.at(-1), next=graph.get(here).values().next().value
+    graph.get(here).delete(next);graph.get(next).delete(here)
+    sequence.push(next)
+  }
+  // Highly branched routes have no single linear drawing. Retain the legacy fallback.
+  if([...graph.values()].some(neighbors=>neighbors.size))return null
+  if(ring&&sequence.at(-1)===sequence[0])sequence.pop()
+  return {sequence,isLoop:ring,returnTo:!ring&&sequence.indexOf(sequence.at(-1))<sequence.length-1}
+}
+
 export function buildNetwork(routesCollection, poiCollection) {
   const stopFeatures = poiCollection.features.filter(f => f.properties?.Category === 'StopSubway')
   if (!stopFeatures.length) throw new Error('快照里没有地铁站点（POI_Location 里没有 StopSubway）')
@@ -58,7 +86,9 @@ export function buildNetwork(routesCollection, poiCollection) {
   const kx = 111320 * Math.cos((lat0 * Math.PI) / 180)
   const ky = 110574
   const project = c => [c[0] * kx, c[1] * ky]
-  const stops = stopFeatures.map(f => ({ name: f.properties.Name, p: project(f.geometry.coordinates) }))
+  const stops = stopFeatures.map(f => ({ name: f.properties.Name, p: project(f.geometry.coordinates), id:f.properties.StopId }))
+  const byId=new Map()
+  for(const stop of stops)if(Number.isSafeInteger(stop.id)&&stop.id>=0)byId.set(stop.id,byId.has(stop.id)?null:stop)
 
   function nearestOnPolyline(poly, point) {
     let best = { distance: Infinity, along: 0 }
@@ -82,6 +112,12 @@ export function buildNetwork(routesCollection, poiCollection) {
   for (const feature of routesCollection.features) {
     const p = feature.properties
     if (p?.Transport !== 'Subway' || feature.geometry.type !== 'LineString') continue
+    const ordered=orderedMetro(p,byId)
+    if(ordered){
+      rawLines.push({ route:String(p.Route), name:p.Name, color:p.Color, ...ordered,
+        stopCount:p.StopOrder.length, consistent:true, ordered:true })
+      continue
+    }
     const poly = feature.geometry.coordinates.map(project)
     const hits = []
     for (const stop of stops) {
@@ -577,6 +613,85 @@ function polygonArea(points) {
 }
 
 // 水体遮罩 → 一组闭合多边形（地理米坐标）
+// The water mask and elevation share geographic coordinates, but can have
+// different extents. Keep them independent until the final diagram projection.
+export function buildMetroScene(network, layout, polylines, backdrop) {
+  const scene = { water: [], terrain: [] }
+  if (!backdrop) return scene
+  const { kx, ky } = network.projection
+  const { baseRaw, positions, center: [cx, cy], metersPerUnit: unit } = layout
+  // Anchor the margins as well as the stations. Two stations or a straight
+  // line alone do not define a 2D thin-plate spline. Bound the cubic solve.
+  const source = [], target = []
+  const step = Math.max(1, Math.ceil(baseRaw.length / 140))
+  let radius = 8, dx = 0, dy = 0
+  for (let i = 0; i < baseRaw.length; i += step) {
+    const [x, y] = baseRaw[i]
+    source.push([x, y]); target.push(positions[i])
+    dx += positions[i][0] - x
+    dy += positions[i][1] - y
+    radius = Math.max(radius, Math.abs(x), Math.abs(y))
+  }
+  dx /= source.length; dy /= source.length
+  radius *= 1.4
+  for (const x of [-radius, radius]) for (const y of [-radius, radius]) {
+    source.push([x, y]); target.push([x + dx, y + dy])
+  }
+  const stride = Math.max(1, Math.ceil(network.edges.length / 80))
+  for (let i = 0; i < network.edges.length; i += stride) {
+    const { a, b } = network.edges[i]
+    source.push(baseRaw[a].map((v, k) => (v + baseRaw[b][k]) / 2))
+    target.push(pointAlong(polylines[i], 0.5))
+  }
+  const warp = makeWarp(source, target, 2)
+  function bands(field, levels, minCells) {
+    const { width: w, height: h, values, bounds } = field
+    const [west, south, east, north] = bounds
+    const project = ([i, j]) => {
+      const x = (west + (i + .5) / w * (east - west)) * kx
+      const y = (north - (j + .5) / h * (north - south)) * ky
+      return warp([(x - cx) / unit, (cy - y) / unit])
+    }
+    // Smooth tiny raster steps before tracing shorelines, retaining islands.
+    const blurred = new Float32Array(w * h)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x
+      blurred[k] = (4 * values[k] + values[x ? k-1 : k] + values[x<w-1 ? k+1 : k] +
+        values[y ? k-w : k] + values[y<h-1 ? k+w : k]) / 8
+    }
+    return levels.map(level => contours(blurred, w, h, level)
+      .filter(loop => polygonArea(loop) >= minCells)
+      .map(loop => rdp([...loop, loop[0]], .65).slice(0, -1))
+      .filter(loop => loop.length >= 3)
+      .map(loop => {
+        // Densify long straight banks so the warp follows intermediate stops.
+        const points = []
+        loop.forEach(([x,y], i) => {
+          const [u,v] = loop[(i+1) % loop.length]
+          const steps = Math.ceil(Math.hypot(u-x, v-y) / (w / 44))
+          for (let n = 0; n < steps; n++) points.push(project([x+(u-x)*n/steps, y+(v-y)*n/steps]))
+        })
+        return points
+      }))
+  }
+  if (backdrop.water) scene.water = bands(backdrop.water, [.45], 12)[0]
+  if (backdrop.terrain) {
+    const field = backdrop.terrain
+    const samples = field.values.filter(Number.isFinite).sort()
+    if (samples.length) {
+      const low = samples[Math.floor(samples.length * .15)]
+      const high = samples[Math.floor(samples.length * .98)]
+      if (high - low >= 5) {
+        // Positive values ensure the implicit zero boundary closes each ring,
+        // including snapshots with terrain below sea level.
+        const values = field.values.map(v => Number.isFinite(v) ? Math.max(0, (v - low) / (high - low)) : 0)
+        scene.terrain = bands({ ...field, values }, [.13, .36, .7], 24)
+      }
+    }
+  }
+  return scene
+}
+
 async function loadWaterPolygons(snapshotDir, network) {
   let manifest
   let image
@@ -830,7 +945,8 @@ function roundedPath(points, radius, closed = false) {
 const escapeXml = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 export function lineColor(line) {
-  return CONFIG.colorOverrides[line.color?.toUpperCase()] ?? line.color
+  const hex = /^#[0-9a-f]{6}$/i.test(line.color) ? line.color.toUpperCase() : '#137d98'
+  return CONFIG.colorOverrides[hex] ?? hex
 }
 
 const isLight = hex => {
@@ -840,7 +956,7 @@ const isLight = hex => {
 
 // 站名标注：每个站在 8 个候选位置里选一个与线路、站点、其他标注冲突最少的
 function placeLabels(network, pixelPositions, linePaths, obstacles, canvas) {
-  const size = 16
+  const size = 20
   const stations = network.stations
   const samples = []
   for (const path of linePaths) {
@@ -850,13 +966,13 @@ function placeLabels(network, pixelPositions, linePaths, obstacles, canvas) {
       for (let s = 0; s <= steps; s += 1) samples.push([a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps])
     }
   }
-  const candidatesFor = i => {
+  const candidatesFor = (i,offset=0) => {
     const [x, y] = pixelPositions[i]
-    const w = textWidth(stations[i].name, size)
+    const w = Math.min(326,textWidth(stations[i].name, size)) + 5
     const r = stations[i].lines.length > 1 ? 11 : 6.5
-    const d = r + 7
-    const h = size
-    const make = (name, bx, by, anchor, cost) => ({ name, anchor, cost, box: [bx, by, bx + w, by + h], x: anchor === 'start' ? bx : anchor === 'end' ? bx + w : bx + w / 2, y: by + h - 3 })
+    const d = r + 9 + offset
+    const h = size + 1
+    const make = (name, bx, by, anchor, cost) => ({ name, anchor, cost:cost+offset*.42, offset, box: [bx, by, bx + w, by + h], x: anchor === 'start' ? bx : anchor === 'end' ? bx + w : bx + w / 2, y: by + h - 3 })
     const e = x + d
     const wl = x - d - w
     const c = x - w / 2
@@ -883,35 +999,57 @@ function placeLabels(network, pixelPositions, linePaths, obstacles, canvas) {
   }
   const order = stations.map((s, i) => i).sort((a, b) => stations[b].lines.length - stations[a].lines.length)
   const placed = new Array(stations.length).fill(null)
+  // Prefer a nearby label. If all close slots collide, use a short leader line.
+  const candidates=stations.map((_,i)=>candidatesFor(i))
   for (const i of order) {
     let best = null
-    for (const cand of candidatesFor(i)) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
+    for (const cand of candidates[i]) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
     placed[i] = best.cand
   }
   for (let pass = 0; pass < 4; pass += 1) {
     for (const i of order) {
       let best = null
-      for (const cand of candidatesFor(i)) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
+      for (const cand of candidates[i]) { const p = penalty(i, cand, placed); if (!best || p < best.p) best = { p, cand } }
+      if(pass===0&&best.p>=26)candidates[i].push(...candidatesFor(i,19),...candidatesFor(i,36))
       placed[i] = best.cand
     }
   }
   return placed.map(c => ({ ...c, collisions: penalty(placed.indexOf(c), c, placed) }))
 }
 
-export function renderSvg({ network, positions, polylines, scene = { water: [], mountain: null }, title = true }) {
-  const U = CONFIG.unit
-  const margin = 6
-  const xs = positions.map(p => p[0])
-  const ys = positions.map(p => p[1])
-  const minX = Math.min(...xs) - margin
-  const minY = Math.min(...ys) - margin
-  const bodyWidth = (Math.max(...xs) - minX + margin) * U
-  const bodyHeight = (Math.max(...ys) - minY + margin) * U
-  const legendRows = network.lines.length + 3
-  const legendHeight = 54 + legendRows * 30
-  const width = Math.max(bodyWidth, 760)
-  const height = bodyHeight + legendHeight
-  const P = ([x, y]) => [Math.round((x - minX) * U * 10) / 10, Math.round((y - minY) * U * 10) / 10]
+export function renderSvg({ network, positions, polylines, scene = { water: [], mountain: null }, title = true, theme = 'paper', legend = true }) {
+  // A tighter grid keeps labels legible on long, narrow networks.
+  const U = network.stations.length > 25 ? CONFIG.unit * .76 : CONFIG.unit
+  const dark = theme === 'night'
+  const paper = dark ? '#102332' : '#fcfcf8'
+  const ink = dark ? '#f1fafc' : '#15343f'
+  const muted = dark ? '#aec7ce' : '#516770'
+  const separator = dark ? '#3b515f' : '#d3dfdf'
+  const accent = dark ? '#6de0ca' : '#087463'
+  const colorFor = line => {
+    const color = lineColor(line)
+    if (!dark) return color
+    // Keep the line hue, lifting dark colours against the dark background.
+    const rgb = color.slice(1).match(/../g).map(v => parseInt(v,16))
+    const light = (rgb[0]*.3+rgb[1]*.59+rgb[2]*.11)
+    const t = Math.max(0,(143-light)/(255.01-light))
+    return '#'+rgb.map(v => Math.round(v+(255-v)*t).toString(16).padStart(2,'0')).join('')
+  }
+  const lineCount = network.lines.length
+  const transferCount = network.stations.filter(s => s.lines.length > 1).length
+  const xs = positions.map(p => p[0]), ys = positions.map(p => p[1])
+  const left = Math.min(...xs), top = Math.min(...ys)
+  const dx = (Math.max(...xs)-left)*U, dy = (Math.max(...ys)-top)*U
+  const longest = Math.min(326,network.stations.reduce((max,s)=>Math.max(max,textWidth(s.name,20)),0))
+  const width = Math.round(Math.max(dx + Math.max(250,Math.min(360,longest+96)), 760))
+  const bodyHeight = Math.round(Math.max(dy + 210, 315))
+  const scale = Math.min(1.7,Math.max(1,width/1150))
+  const header = title === false ? 0 : Math.round(103*scale)
+  const cols = Math.min(3,lineCount,Math.max(1,Math.floor((width-50)/(400*scale))))
+  const rows = Math.ceil(lineCount/cols)
+  const legendHeight = legend ? Math.round((rows*65+80)*scale) : 0
+  const height = header+bodyHeight+legendHeight
+  const P = ([x,y]) => [Math.round(((x-left)*U+(width-dx)/2)*10)/10, Math.round(((y-top)*U+(bodyHeight-dy)/2)*10)/10]
   const pixel = positions.map(P)
 
   // 线路（像素坐标）
@@ -937,16 +1075,16 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
       const len = Math.hypot(dx, dy) || 1
       const cx = anchor[0] + (dx / len) * (bw / 2 + 22)
       const cy = anchor[1] + (dy / len) * 30
-      badges.push({ cx, cy, w: bw, h: 26, text, color: lineColor(line) })
+      badges.push({ cx, cy, w: bw, h: 26, text, color: colorFor(line) })
     }
     if (!line.isLoop) {
       place(path[0], path[1])
-      place(path[path.length - 1], path[path.length - 2])
+      if(!line.returnTo)place(path[path.length - 1], path[path.length - 2])
     } else {
       const cxm = mean(line.stations.map(s => pixel[s][0]))
       const cym = mean(line.stations.map(s => pixel[s][1]))
       const top = line.stations.map(s => pixel[s]).sort((a, b) => a[1] - b[1])[0]
-      badges.push({ cx: cxm, cy: cym, w: bw, h: 26, text, color: lineColor(line) })
+      badges.push({ cx: cxm, cy: cym, w: bw, h: 26, text, color: colorFor(line) })
       void top
     }
   })
@@ -955,15 +1093,36 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
 
   const out = []
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${Math.round(height)}" viewBox="0 0 ${Math.round(width)} ${Math.round(height)}" font-family="${escapeXml(CONFIG.font)}">`)
-  out.push(`<rect width="${Math.round(width)}" height="${Math.round(height)}" fill="#ffffff"/>`)
+  out.push(`<rect width="${width}" height="${height}" fill="${paper}"/>`)
+  const titleText = typeof title === 'string' && title.trim() ? title.trim().slice(0,40) : CONFIG.title
+  const fit = (label, size, limit) => textWidth(label,size) > limit ? ` textLength="${limit}" lengthAdjust="spacingAndGlyphs"` : ''
+  const w = width/scale
+  if (header) {
+    out.push(`<g id="heading" transform="scale(${scale})">
+    <rect x="30" y="25" width="6" height="56" rx="3" fill="${accent}"/>
+    <text x="51" y="39" fill="${accent}" font-weight="700" letter-spacing="2" font-size="12">${escapeXml(CONFIG.subtitle)}</text>
+    <text x="49" y="78" fill="${ink}" font-weight="700" font-size="32"${fit(titleText,32,w-380)}>${escapeXml(titleText)}</text>`)
+    ;[[lineCount,'线路'],[network.stations.length,'车站'],[transferCount,'换乘站']].forEach(([num,label],i)=>{
+      const x=w-247+i*88
+      out.push(`<text x="${x}" y="51" font-size="26" fill="${ink}" text-anchor="middle" font-weight="700">${num}</text>
+      <text x="${x}" y="76" font-size="14" fill="${muted}" text-anchor="middle">${label}</text>`)
+    })
+    out.push(`<path d="M30 102H${w-30}" stroke="${separator}" stroke-width="1.5"/></g>`)
+  }
+  out.push(`<g id="diagram" transform="translate(0 ${header})">`)
   out.push(`<clipPath id="body"><rect x="0" y="0" width="${Math.round(width)}" height="${Math.round(bodyHeight)}"/></clipPath>`)
   out.push('<g id="scene" clip-path="url(#body)">')
-  if (scene.water.length) {
-    const d = scene.water.map(polygon => {
-      const smooth = chaikin(polygon.map(P), 2)
-      return `M${smooth.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L')}Z`
+  if (scene.water.length || scene.terrain?.length) {
+    out.push(`<rect id="land" width="${width}" height="${bodyHeight}" fill="${dark ? '#142d39' : '#f6f5e9'}"/>`)
+    const palette = dark ? ['#17393f','#1b4546','#20504b'] : ['#e8efdb','#dbe9d0','#cde2c5']
+    const pathData = loops => loops.map(polygon => {
+      const smooth = chaikin(polygon.map(P), 1)
+      return 'M' + smooth.map(([x,y]) => x.toFixed(1)+','+y.toFixed(1)).join('L') + 'Z'
     }).join('')
-    out.push(`<path d="${d}" fill="#c9e6f5" fill-rule="evenodd" stroke="#b3d9ee" stroke-width="1.2" stroke-linejoin="round"/>`)
+    scene.terrain?.forEach((loops, i) => {
+      if (loops.length) out.push(`<path id="terrain-${i}" d="${pathData(loops)}" fill="${palette[i]}" fill-rule="evenodd"/>`)
+    })
+    if (scene.water.length) out.push(`<path id="water" d="${pathData(scene.water)}" fill="${dark ? '#124d70' : '#b8dfee'}" fill-rule="evenodd" stroke="${dark ? '#2c6781' : '#92c9dc'}" stroke-width="1.2" stroke-linejoin="round"/>`)
   }
   if (scene.mountain) {
     const smooth = chaikin(scene.mountain.polygon.map(P), 2)
@@ -976,19 +1135,23 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
     out.push(`<text x="${mx}" y="${my + 50}" text-anchor="middle" font-size="18" font-weight="700" fill="#5f8450">${mountainText}</text>`)
   }
   out.push('</g>')
-  out.push(`<rect x="1" y="1" width="${Math.round(width) - 2}" height="${Math.round(bodyHeight) - 2}" fill="none" stroke="#cfd4d8" stroke-width="2" rx="6"/>`)
-
   out.push('<g id="lines" fill="none" stroke-linecap="round" stroke-linejoin="round">')
   network.lines.forEach((line, lineIndex) => {
-    out.push(`<path d="${roundedPath(linePaths[lineIndex], 14, line.isLoop)}" stroke="${lineColor(line)}" stroke-width="11"/>`)
+    const d = roundedPath(linePaths[lineIndex], 14, line.isLoop)
+    out.push(`<path d="${d}" stroke="${paper}" stroke-width="16"/><path d="${d}" stroke="${colorFor(line)}" stroke-width="11"/>`)
   })
   out.push('</g>')
 
   out.push('<g id="stations">')
-  network.stations.forEach((station, i) => {
-    const [x, y] = pixel[i]
-    if (station.lines.length > 1) out.push(`<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#111" stroke-width="3.4"/>`)
-    else out.push(`<circle cx="${x}" cy="${y}" r="6.5" fill="#fff" stroke="#222" stroke-width="2.6"/>`)
+  const ends = new Set(network.lines.filter(line=>!line.isLoop).flatMap(line=>line.returnTo?[line.stations[0]]:[line.stations[0],line.stations.at(-1)]))
+  network.stations.forEach((station,i)=>{
+    const [x,y]=pixel[i]
+    const c=colorFor(network.lines[station.lines[0]])
+    if (station.lines.length>1) {
+      out.push(`<circle cx="${x}" cy="${y}" r="11" fill="${paper}" stroke="${ink}" stroke-width="3.6"/><circle cx="${x}" cy="${y}" r="3.8" fill="${ink}"/>`)
+    } else if (ends.has(i)) {
+      out.push(`<rect x="${x-8}" y="${y-8}" width="16" height="16" rx="3" fill="${paper}" stroke="${c}" stroke-width="4"/>`)
+    } else out.push(`<circle cx="${x}" cy="${y}" r="6.5" fill="${paper}" stroke="${c}" stroke-width="3.6"/>`)
   })
   out.push('</g>')
 
@@ -999,38 +1162,47 @@ export function renderSvg({ network, positions, polylines, scene = { water: [], 
   }
   out.push('</g>')
 
-  out.push('<g id="labels" font-size="16" fill="#1d1d1d">')
+  out.push(`<g id="labels" font-size="19" fill="${ink}">`)
   network.stations.forEach((station, i) => {
     const l = labels[i]
-    const weight = station.lines.length > 1 ? ' font-weight="700"' : ''
+    const weight = station.lines.length > 1 || ends.has(i) ? ' font-weight="700"' : ''
     const text = escapeXml(station.name)
-    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight} fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round">${text}</text>`)
-    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight}>${text}</text>`)
+    if(l.offset){
+      const [x,y]=pixel[i], [x0,y0,x1,y1]=l.box
+      const tx=Math.min(x1,Math.max(x0,x)),ty=Math.min(y1,Math.max(y0,y))
+      const ratio=14/Math.max(14,Math.hypot(tx-x,ty-y))
+      out.push('<path d="M'+(x+(tx-x)*ratio)+' '+(y+(ty-y)*ratio)+' L'+tx+' '+ty+'" stroke="'+muted+'" stroke-width="1.4" fill="none"/>')
+    }
+    const lengthAttr=fit(station.name,19,320)
+    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight}${lengthAttr} fill="none" stroke="${paper}" stroke-width="5" stroke-linejoin="round">${text}</text>`)
+    out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}"${weight}${lengthAttr}>${text}</text>`)
   })
   out.push('</g>')
 
-  // 标题与图例
-  const ly = bodyHeight + 20
-  out.push(`<line x1="24" y1="${ly - 8}" x2="${Math.round(width) - 24}" y2="${ly - 8}" stroke="#d6d6d6" stroke-width="1.5"/>`)
-  out.push(`<text x="28" y="${ly + 22}" font-size="26" font-weight="700" fill="#222">${escapeXml(CONFIG.title)}</text>`)
-  out.push(`<text x="28" y="${ly + 42}" font-size="12" letter-spacing="1.5" fill="#777">${escapeXml(CONFIG.subtitle)}</text>`)
-  let row = ly + 74
-  network.lines.forEach((line, lineIndex) => {
-    const color = lineColor(line)
-    const text = line.badge
-    const bw = Math.max(34, textWidth(text, 14) + 16)
-    out.push(`<rect x="28" y="${row - 17}" width="${bw}" height="24" rx="6" fill="${color}"/>`)
-    out.push(`<text x="${28 + bw / 2}" y="${row}" font-size="14" font-weight="700" text-anchor="middle" fill="${isLight(color) ? '#222' : '#fff'}">${escapeXml(text)}</text>`)
-    const label = line.isLoop ? `号线  ${line.displayName}（${line.stations.length} 站，内外环为同一条环线的两个方向）` : `号线  ${line.stations.length} 站：${stationsLabel(network, line)}`
-    out.push(`<text x="${28 + bw + 10}" y="${row}" font-size="14" fill="#333">${escapeXml(label)}</text>`)
-    row += 30
-  })
-  row += 4
-  out.push(`<circle cx="42" cy="${row - 5}" r="9.5" fill="#fff" stroke="#111" stroke-width="3"/><text x="62" y="${row}" font-size="14" fill="#333">换乘站</text>`)
-  out.push(`<circle cx="150" cy="${row - 5}" r="5.5" fill="#fff" stroke="#222" stroke-width="2.4"/><text x="166" y="${row}" font-size="14" fill="#333">车站</text>`)
-  if (scene.water.length) out.push(`<rect x="232" y="${row - 16}" width="34" height="18" rx="4" fill="#c9e6f5" stroke="#b3d9ee"/><text x="274" y="${row}" font-size="14" fill="#333">河流</text>`)
-  if (scene.mountain) out.push(`<rect x="334" y="${row - 16}" width="34" height="18" rx="9" fill="#dcead2" stroke="#b9d3a7" stroke-dasharray="4 3"/><text x="376" y="${row}" font-size="14" fill="#333">山</text>`)
-  out.push(`<text x="${Math.round(width) - 28}" y="${height - 14}" font-size="11" text-anchor="end" fill="#999">示意图，站间距与方位不按实际比例</text>`)
+  out.push('</g>')
+  if (legend) {
+    const cell=(w-60)/cols
+    out.push(`<g id="legend" transform="translate(0 ${header+bodyHeight}) scale(${scale})">
+    <path d="M30 0H${w-30}" stroke="${separator}" stroke-width="1.5"/>`)
+    network.lines.forEach((line,i)=>{
+      const x=30+i%cols*cell, y=38+Math.floor(i/cols)*65
+      const c=colorFor(line), badge=String(line.badge)
+      const name=line.displayName || badge
+      const ends=line.isLoop ? '环线 · '+network.stations[line.stations[0]].name : stationsLabel(network,line)+(line.returnTo?' · 环段':'')
+      out.push(`<g transform="translate(${x} ${y})">
+        <rect x="0" y="-17" rx="9" width="54" height="34" fill="${c}"/>
+        <text x="27" y="6" text-anchor="middle" font-size="17" font-weight="700" fill="${isLight(c)?'#102332':'white'}"${fit(badge,17,45)}>${escapeXml(badge)}</text>
+        <text x="67" y="-2" font-size="17" fill="${ink}" font-weight="700"${fit(name,17,cell-160)}>${escapeXml(name)}</text>
+        <text x="67" y="19" font-size="14" fill="${muted}"${fit(ends,14,cell-90)}>${escapeXml(ends)}</text>
+        <text x="${cell-20}" y="-2" font-size="14" text-anchor="end" fill="${muted}">${new Set(line.stations).size} 站</text></g>`)
+    })
+    out.push(`<g transform="translate(30 ${rows*65+40})" font-size="14" fill="${muted}">
+      <circle cx="10" cy="0" r="9" fill="${paper}" stroke="${ink}" stroke-width="3"/><circle cx="10" cy="0" r="3" fill="${ink}"/>
+      <text x="30" y="5">换乘站</text><circle cx="110" cy="0" r="6" fill="${paper}" stroke="${accent}" stroke-width="3"/>
+      <text x="128" y="5">普通车站</text><rect x="224" y="-7" width="14" height="14" rx="3" fill="${paper}" stroke="${accent}" stroke-width="3"/>
+      <text x="250" y="5">终点站</text>
+      <text x="${w-60}" text-anchor="end" y="5" font-size="13">${scene.water.length || scene.terrain?.length ? '地形、水系与站距均为示意' : '站间距与方位不按实际比例'}</text></g></g>`)
+  }
   out.push('</svg>')
   return { svg: out.join('\n'), labels, pixel, width, height: bodyHeight }
 }

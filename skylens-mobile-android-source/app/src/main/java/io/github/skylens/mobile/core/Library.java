@@ -122,6 +122,7 @@ public final class Library {
     private void writeEntry(MapEntry entry) throws IOException {
         Properties props = new Properties();
         props.setProperty("name", entry.name);
+        props.setProperty("lite", Boolean.toString(entry.lite));
         props.setProperty("source", entry.source == null ? "" : entry.source);
         props.setProperty("importedAt", Long.toString(entry.importedAtMillis));
         props.setProperty("bytes", Long.toString(entry.bytes));
@@ -154,7 +155,8 @@ public final class Library {
                 (int) parseLong(props.getProperty("buildings"), -1),
                 (int) parseLong(props.getProperty("roads"), -1),
                 (int) parseLong(props.getProperty("pois"), -1),
-                (int) parseLong(props.getProperty("routes"), -1));
+                (int) parseLong(props.getProperty("routes"), -1),
+                Boolean.parseBoolean(props.getProperty("lite")));
     }
 
     private static long parseLong(String value, long fallback) {

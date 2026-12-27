@@ -18,7 +18,7 @@ namespace SkylensAtlas.Export.Native
     {
         private sealed class AreaAggregate
         {
-            internal float AgeSum;
+            internal double AgeSum;
             internal int Company;
             internal int Employee;
             internal int Household;
@@ -180,6 +180,11 @@ namespace SkylensAtlas.Export.Native
                         : shared.GetDebugName(areaEntity);
 
                     aggregatesByArea.TryGetValue(areaEntity, out var aggregate);
+                    if (objectType == "District" && aggregate != null)
+                    {
+                        shared.Capture.DistrictResidents += aggregate.ResidentMale + aggregate.ResidentFemale;
+                        shared.Capture.DistrictAgeDays += aggregate.AgeSum;
+                    }
                     var state = new AreaWriteState(name, geometries[i].m_SurfaceArea, objectType, unlocked, aggregate);
                     writer.WritePolygonFeature(ringBuffer, null, state, WriteAreaProperties);
                 }

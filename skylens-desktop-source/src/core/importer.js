@@ -115,13 +115,30 @@ function stamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-function defaultName(sourcePath) {
-  const base = path.basename(sourcePath).replace(/\.zip$/i, '')
-  if (!base || /^[0-9a-f]{16}$/i.test(base) || GENERIC_NAMES.has(base.toLowerCase())) return `城市地图 ${stamp()}`
-  return base
+function genericName(base) {
+  return !base || /^[0-9a-f]{16}(?:-lite)?(?:-\d+)?$/i.test(base) || GENERIC_NAMES.has(base.toLowerCase())
 }
 
-async function buildEntry(stageDir, name, source) {
+function snapshotMetadata(manifest) {
+  const cityName = typeof manifest.cityName === 'string' && manifest.cityName.trim() ? manifest.cityName.trim().slice(0, 80) : undefined
+  const cityId = typeof manifest.cityId === 'string' && SNAPSHOT_ID.test(manifest.cityId) ? manifest.cityId : undefined
+  const sourceId = manifest.archiveProfile === 'lite-v1' && SNAPSHOT_ID.test(manifest.sourceDatasetId ?? '') ? manifest.sourceDatasetId : undefined
+  const supp = manifest.supplemental ?? {}
+  return {
+    ...(sourceId ? { sourceId } : {}),
+    ...(cityName ? { cityName } : {}),
+    ...(cityId ? { cityId, cityIdBasis: manifest.cityIdBasis === 'playthrough-v1' ? 'playthrough-v1' : undefined } : {}),
+    lite: manifest.archiveProfile === 'lite-v1',
+    preparedAt: typeof manifest.preparedAt === 'string' ? manifest.preparedAt : undefined,
+    capabilities: {
+      terrain: supp.terrain?.file === 'GeoTIFF/Elevation.tif' || !!manifest.cartoFiles?.['GeoTIFF/Elevation.tif'],
+      height: supp.buildingHeights?.file === 'GeoJSON/Building_Heights.json',
+      traffic: supp.roadTraffic?.file === 'GeoJSON/Road_Traffic.json',
+    },
+  }
+}
+
+async function buildEntry(stageDir, name, source, { fallbackCityName = false } = {}) {
   const manifest = JSON.parse((await fsp.readFile(path.join(stageDir, 'manifest.json'), 'utf8')).replace(/^\uFEFF/, ''))
   const id = manifest?.datasetId
   if (typeof id !== 'string' || !SNAPSHOT_ID.test(id)) throw new ImportError('manifest.json 中没有有效的快照 ID（datasetId）')
@@ -131,9 +148,11 @@ async function buildEntry(stageDir, name, source) {
     ? Object.entries(network).reduce((sum, [kind, number]) =>
       sum + (kind.split(',').some(part => part.trim() === 'Road') && Number.isSafeInteger(number) && number > 0 ? number : 0), 0)
     : count('Network_Centerline.json')
+  const meta = snapshotMetadata(manifest)
   return {
     id,
-    name,
+    ...meta,
+    name: fallbackCityName && meta.cityName ? meta.cityName : name,
     source,
     importedAt: new Date().toISOString(),
     bytes: await dirSize(stageDir),
@@ -157,6 +176,7 @@ async function checkPrepared(dir) {
     throw new ImportError('manifest.json 中没有有效的快照 ID（datasetId）')
   }
   for (const file of REQUIRED_GEOJSON) {
+    if (manifest.archiveProfile === 'lite-v1' && ['Network_Boundary.json','Zoning_Boundary.json'].includes(file)) continue
     if (!await exists(path.join(dir, 'GeoJSON', file))) throw new ImportError(`快照不完整：缺少 GeoJSON/${file}`)
   }
 }
@@ -207,12 +227,18 @@ async function importPath(sourcePath, library, { onProgress = () => {}, beforeIn
           await fsp.mkdir(stage, { recursive: true })
           await runPrepare(dir, stage, range)
         }
-        let name = defaultName(absolute)
+        const base = path.basename(absolute).replace(/\.zip$/i, '')
+        const isGenericSource = genericName(base)
+        let name = isGenericSource ? `城市地图 ${stamp()}` : base
         if (found.length > 1) name = `${name} · ${path.basename(dir)}`
-        const entry = await buildEntry(stage, name, absolute)
-        // 已存在同一快照时保留用户改过的名字
+        const entry = await buildEntry(stage, name, absolute, { fallbackCityName: isGenericSource && found.length === 1 })
+        // 已存在同一快照时保留用户改过的名字、置顶和缩略图
         const previous = await library.get(entry.id)
-        if (previous) entry.name = previous.name
+        if (previous) {
+          entry.name = previous.name
+          if (previous.pinned) entry.pinned = true
+          if (previous.preview) entry.preview = previous.preview
+        }
         await beforeInstall(entry)
         await library.install(stage, entry)
         entries.push(entry)
@@ -228,4 +254,4 @@ async function importPath(sourcePath, library, { onProgress = () => {}, beforeIn
   }
 }
 
-module.exports = { importPath, findSnapshots, classify, ImportError, REQUIRED_GEOJSON }
+module.exports = { snapshotMetadata, importPath, findSnapshots, classify, ImportError, REQUIRED_GEOJSON }

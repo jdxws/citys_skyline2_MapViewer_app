@@ -34,7 +34,8 @@ namespace SkylensAtlas.Export.Native
                 string objectType,
                 int passenger,
                 string routeNumber,
-                int stopCount,
+                List<int> stopIds,
+                bool cyclic,
                 string transport,
                 double usage,
                 int vehicleCount,
@@ -47,7 +48,8 @@ namespace SkylensAtlas.Export.Native
                 ObjectType = objectType;
                 Passenger = passenger;
                 RouteNumber = routeNumber;
-                StopCount = stopCount;
+                StopIds = stopIds;
+                Cyclic = cyclic;
                 Transport = transport;
                 Usage = usage;
                 VehicleCount = vehicleCount;
@@ -61,7 +63,8 @@ namespace SkylensAtlas.Export.Native
             internal string ObjectType { get; }
             internal int Passenger { get; }
             internal string RouteNumber { get; }
-            internal int StopCount { get; }
+            internal List<int> StopIds { get; }
+            internal bool Cyclic { get; }
             internal string Transport { get; }
             internal double Usage { get; }
             internal int VehicleCount { get; }
@@ -77,7 +80,17 @@ namespace SkylensAtlas.Export.Native
             GeoJsonStreamWriter.WriteProp(w, "Object", s.ObjectType);
             GeoJsonStreamWriter.WriteProp(w, "Passenger", s.Passenger);
             GeoJsonStreamWriter.WriteProp(w, "Route", s.RouteNumber);
-            GeoJsonStreamWriter.WriteProp(w, "Stop", s.StopCount);
+            GeoJsonStreamWriter.WriteProp(w, "Stop", s.StopIds.Count);
+            // Stop entity indices are local to the snapshot. Keep repeat visits in order.
+            if (s.ObjectType == "RoutePassenger" && s.StopIds.Count >= 2)
+            {
+                w.WritePropertyName("StopOrder");
+                w.WriteStartArray();
+                foreach (var id in s.StopIds) w.WriteValue(id);
+                w.WriteEndArray();
+                w.WritePropertyName("Cyclic");
+                w.WriteValue(s.Cyclic);
+            }
             GeoJsonStreamWriter.WriteProp(w, "Transport", s.Transport);
             GeoJsonStreamWriter.WriteProp(w, "Usage", s.Usage, 4);
             GeoJsonStreamWriter.WriteProp(w, "Vehicle", s.VehicleCount);
@@ -144,9 +157,8 @@ namespace SkylensAtlas.Export.Native
                         continue;
 
                     var length = ComputeRouteLength(shared, segments);
-                    var stopCount = shared.TryGetReadOnlyBuffer(routeEntity, out DynamicBuffer<RouteWaypoint> waypoints)
-                        ? CountStops(shared, waypoints)
-                        : 0;
+                    var hasWaypoints = shared.TryGetReadOnlyBuffer(routeEntity, out DynamicBuffer<RouteWaypoint> waypoints);
+                    var stopIds = hasWaypoints ? CollectStopIds(shared, waypoints) : new List<int>();
 
                     var capacity = 0;
                     var cargoWeight = 0;
@@ -208,7 +220,8 @@ namespace SkylensAtlas.Export.Native
                         objectType,
                         passengerCount,
                         numberStr,
-                        stopCount,
+                        stopIds,
+                        hasWaypoints && segments.Length == waypoints.Length,
                         transport,
                         usage,
                         vehicleCount,
@@ -375,9 +388,9 @@ namespace SkylensAtlas.Export.Native
             return total;
         }
 
-        private static int CountStops(NativeSharedData shared, DynamicBuffer<RouteWaypoint> waypoints)
+        private static List<int> CollectStopIds(NativeSharedData shared, DynamicBuffer<RouteWaypoint> waypoints)
         {
-            var count = 0;
+            var ids = new List<int>(waypoints.Length);
             for (var i = 0; i < waypoints.Length; i++)
             {
                 if (shared.TryGetComponent(waypoints[i].m_Waypoint, out Connected connected) &&
@@ -386,10 +399,10 @@ namespace SkylensAtlas.Export.Native
                     shared.EntityManager.HasComponent<Game.Routes.TransportStop>(connected.m_Connected) &&
                     !shared.EntityManager.HasComponent<Game.Routes.TaxiStand>(connected.m_Connected))
                 {
-                    count++;
+                    ids.Add(connected.m_Connected.Index);
                 }
             }
-            return count;
+            return ids;
         }
 
         private static void CollectVehicleStats(

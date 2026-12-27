@@ -49,14 +49,15 @@
   <Screenshot Value="Properties/Screenshots/05-driving-routing.jpg" />
   <Screenshot Value="Properties/Screenshots/06-transit-routing.jpg" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="0.2.2" />
+  <ModVersion Value="0.3.0" />
   <ChangeLog>
-v0.2.2
-- Show export progress and write zoning geometry in the background. Reuse zoning totals and layer metadata.
-- Add optional high-precision terrain and water depth. Default snapshots keep the compact format.
-- Display directional traffic and include road conditions in PNG exports.
-- Improve driving turn restrictions, building-height matching and district profit totals.
-- 本次更新包含导出进度、分区统计优化、可选高精度地形和水深、双向路况及导航和统计修复。
+v0.3.0
+- Redesigned terrain relief with per-city adaptive elevation scaling, Swiss multidirectional hillshade, and tailored palettes for Standard, Simple (minimalist relief), and Dark basemaps.
+- Full Dark mode UI skin across sidebar, dock, legends, charts, tools, and export dialog, plus live 3D sky, building, and elevated road theme synchronization.
+- Added District Choropleth thematic maps (population density, residents, GDP, GDP per capita, jobs, age, taxes) with PNG export support.
+- Added live Elevation Profile &amp; max grade (%) readout to the map measurement ruler, plus saved places and camera persistence.
+- Added City Data dashboard (overview, directional traffic bottleneck ranking, same-city snapshot comparison, interactive trend &amp; structure charts with PNG export), highway/fewer-turns routing, ordered transit stops, custom print plates, and dark/light metro schematics.
+- Added optional background full &amp; lightweight ZIP export, Smooth/Balanced/Quality performance modes, cityName/cityId export, dismissible main-menu update notice, and matching v0.3.0 Desktop, Mobile &amp; offline Web PWA apps.
   </ChangeLog>
   <GameVersion Value="1.7.*" />
   <ExternalLink Type="github" Url="https://github.com/jdxws/citys_skyline2_MapViewer_app" />

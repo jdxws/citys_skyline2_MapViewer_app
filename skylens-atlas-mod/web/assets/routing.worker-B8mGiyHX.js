@@ -200,9 +200,84 @@ function roadTurnAdjacency(graph, routeAdjacency) {
   return compact
 }
 /*skylens-road-turn-routing-end*/
+/*atlas-routes*/
+function atlasTurn(a,b) {
+  if (!a || a.featureId==null || b.featureId==null || a.featureId===b.featureId ||
+      a.distance<.1 || b.distance<.1) return 0
+  const p=a.coordinates.at(-2), q=a.coordinates.at(-1), r=b.coordinates[1]
+  const scale=Math.cos(q[1]*Math.PI/180)
+  const x=(q[0]-p[0])*scale, y=q[1]-p[1], u=(r[0]-q[0])*scale, v=r[1]-q[1]
+  return x*u+y*v < Math.cos(40*Math.PI/180)*Math.hypot(x,y)*Math.hypot(u,v)?1:0
+}
+function atlasFewTurns(graph,start,end,estimate) {
+  const queue=new TransitCostHeap(), costs=new Map()
+  queue.push({node:start,cost:0})
+  while (queue.length) {
+    const cur=queue.pop()
+    if(cur.edge && cur.cost!==costs.get(cur.edge))continue
+    if(cur.node===end){
+      const path=[]
+      for(let it=cur;it.edge;it=it.prev)path.push(it.edge)
+      return path.reverse()
+    }
+    for(const edge of graph[cur.node]){
+      const cost=cur.cost+estimate(edge)+atlasTurn(cur.edge,edge)*35
+      if(cost>=(costs.get(edge)??Infinity))continue
+      costs.set(edge,cost)
+      queue.push({cost,node:edge.to,edge,prev:cur})
+    }
+  }
+  return null
+}
+function atlasStops(order,byId,mode,index,length,cyclic) {
+  if(!Array.isArray(order)||order.length<2||order.length>4096||!(length>0))return
+  let prev=-1,wraps=0
+  const visits=[]
+  for(const id of order){
+    const stop=byId.get(id)
+    if(!stop||stop.mode!==mode)return
+    const candidates=index.nearby(stop.point,100)
+    if(!candidates.length)return
+    const close=candidates.filter(p=>p.distance<=candidates[0].distance+4)
+    const ahead=close.filter(p=>p.progress>prev+.1)
+    let position=ahead[0]
+    if(!position){
+      if(visits.at(-1)?.stop.id===stop.id)continue
+      if(!cyclic||++wraps>1)return
+      position=close[0]
+    }
+    visits.push({stop,position})
+    prev=position.progress
+  }
+  if(visits.length<2)return
+  if(cyclic && visits[0].stop.id===visits.at(-1).stop.id)visits.pop()
+  if(visits.length<2||new Set(visits.map(v=>v.stop.id)).size<2)return
+  return visits
+}
+function atlasRides(router,route,speed,dwellSeconds) {
+  const ids=route.occurrences
+  const visits=router.data.occurrences
+  for(let k=1;k<ids.length+(route.cyclic?1:0);k++){
+    const from=visits[ids[k-1]],to=visits[ids[k%ids.length]]
+    const a=from.position,b=to.position
+    const wrap=route.ordered && b.progress<a.progress
+    const coordinates=wrap
+      ? [a.point,...route.line.slice(a.segmentIndex+1),...route.line.slice(0,b.segmentIndex+1),b.point]
+      : dt(router.data,from,to)
+    let distance=b.progress-a.progress
+    if(wrap)distance=coordinates.reduce((s,p,i)=>i?s+j(coordinates[i-1],p):0,0)
+    if(distance<.1)continue
+    const seconds=distance/speed+dwellSeconds
+    router.rides[from.id].push({to:to.id,distance,seconds,dwellSeconds,coordinates})
+    if(!route.ordered)router.rides[to.id].push({to:from.id,distance,seconds,dwellSeconds,coordinates:coordinates.slice().reverse()})
+  }
+}
+/*atlas-routes-end*/
 class et{
   constructor(mode,network){
     this.mode=mode;
+    this.highways=new Set;
+    if(mode==="vehicle")network.features.forEach((f,id)=>{if(String(f.properties?.Category||"").split(",").some(x=>x.trim()==="Highway"))this.highways.add(id)});
     const endpoints=new Set;
     if(mode==="vehicle")for(const feature of network.features){if(!O(feature.properties?.Object,"Road")||feature.geometry?.type!=="LineString")continue;const coordinates=feature.geometry.coordinates;if(coordinates.length<2)continue;endpoints.add(this.pointKey(coordinates[0]));endpoints.add(this.pointKey(coordinates.at(-1)))}
     for(const[featureId,feature]of network.features.entries()){
@@ -333,14 +408,19 @@ class et{
       {strategy:"fastest",cost:edge=>this.edgeEstimate(edge)},
       {strategy:"shortest",cost:edge=>edge.distance},
       {strategy:"avoid-traffic",cost:edge=>this.edgeEstimate(edge)+this.trafficVolumeDelay(edge)*1.5},
+      {strategy:"highway",cost:edge=>this.edgeEstimate(edge)*(this.highways.has(edge.featureId)?.75:1)},
+      {strategy:"few-turns",cost:edge=>this.edgeEstimate(edge)},
     ];
     const routes=[];
     for(const strategy of strategies){
-      const path=tt(searchAdjacency,source,sink,strategy.cost);
+      const path=strategy.strategy==="few-turns"?atlasFewTurns(searchAdjacency,source,sink,strategy.cost):tt(searchAdjacency,source,sink,strategy.cost);
       if(!path)continue;
       const signalPenalty=path.reduce((total,edge)=>total+this.trafficSignalDelay(edge),0),trafficDelay=path.reduce((total,edge)=>total+this.trafficVolumeDelay(edge),0);
       routes.push({
         strategy:strategy.strategy,
+        turns:path.reduce((n,e,i)=>n+atlasTurn(path[i-1],e),0),
+        highwayMeters:path.reduce((n,e)=>n+(this.highways.has(e.featureId)?e.distance:0),0),
+        flows:path.flatMap(e=>Array(e.coordinates.length-1).fill(e.kind==="access"?-1:e.flow??null)),
         distance:path.reduce((total,edge)=>total+edge.distance,0),
         seconds:path.reduce((total,edge)=>total+edge.seconds,0)+signalPenalty+trafficDelay,
         signalPenalty,
@@ -353,7 +433,7 @@ class et{
     if(!routes.length)return{reason:"disconnected"};
     return{routes,route:routes[0]};
   }
-}const st={bus:{label:"버스",color:"#00a85a",route:!0},train:{label:"기차",color:"#ff4d28",route:!0},tram:{label:"전차",color:"#b000ff",route:!0},subway:{label:"지하철",color:"#006dff",route:!0},ship:{label:"선박",color:"#005bce",route:!0},ferry:{label:"페리",color:"#00a7bd",route:!0},air:{label:"항공",color:"#5364ff",route:!1}},nt={Bus:"bus",Train:"train",Tram:"tram",Subway:"subway",Ship:"ship",Ferry:"ferry",Airplane:"air"};function ot(h){return typeof h=="string"?nt[h]??null:null}const E=100,K=h=>[h[0]*111320,h[1]*111320],z=(h,t)=>`${h},${t}`;class V{segments=[];cells=new Map;addLine(t,e){let n=0;for(let r=1;r<e.length;r++){const a=e[r-1],c=e[r],o=j(a,c);if(!(o>0))continue;const s=this.segments.length;this.segments.push({featureId:t,segmentIndex:r-1,start:a,end:c,progressStart:n,length:o});const[i,l]=K(a),[d,f]=K(c);for(let w=Math.floor(Math.min(i,d)/E);w<=Math.floor(Math.max(i,d)/E);w++)for(let M=Math.floor(Math.min(l,f)/E);M<=Math.floor(Math.max(l,f)/E);M++){const y=z(w,M);this.cells.has(y)||this.cells.set(y,[]),this.cells.get(y).push(s)}n+=o}}nearby(t,e){const[n,r]=K(t),a=new Set,c=[];const dx=e/Math.max(.1,Math.cos(t[1]*Math.PI/180));for(let o=Math.floor((n-dx)/E);o<=Math.floor((n+dx)/E);o++)for(let s=Math.floor((r-e)/E);s<=Math.floor((r+e)/E);s++)for(const i of this.cells.get(z(o,s))??[]){if(a.has(i))continue;a.add(i);const l=this.segments[i],d=H(t,l.start,l.end);d.distance>e||c.push({...d,progress:l.progressStart+d.fraction*l.length,segmentIndex:l.segmentIndex,featureId:l.featureId})}return c.sort((o,s)=>o.distance-s.distance||o.featureId-s.featureId||o.progress-s.progress)}nearest(t,e){return this.nearby(t,e)[0]??null}}const it={bus:"StopBus",train:"StopPassengerTrain",tram:"StopTram",subway:"StopSubway",ship:"StopPassengerShip",ferry:"StopFerry"};function rt(h){if(typeof h!="string")return null;const t=new Set(h.split(",").map(e=>e.trim()));for(const[e,n]of Object.entries(it))if(t.has(n))return e;return null}function ct(h,t,e){if(!h.length)return null;const n=h.slice().sort((o,s)=>o.progress-s.progress),r=[];for(const o of n){const s=r.at(-1);s&&o.progress-s.at(-1).progress<=25?s.push(o):r.push([o])}const a=r.map(o=>o.reduce((s,i)=>i.distance<s.distance?i:s)).sort((o,s)=>o.distance-s.distance||o.progress-s.progress),c=a.filter(o=>o.distance<=a[0].distance+5);if(c.length===2&&e){const o=c.find(i=>i.progress<=25),s=c.find(i=>t-i.progress<=25);if(o&&s&&o!==s)return{positions:[o,s],ambiguous:!1}}return{positions:[a[0]],ambiguous:c.length>1}}function at(h,t){const e=h.features.flatMap((o,s)=>{const i=rt(o.properties?.Category);return!i||o.geometry?.type!=="Point"?[]:[{id:0,sourceId:s,mode:i,point:o.geometry.coordinates,name:String(o.properties?.Name||`정류장 #${s+1}`)}]});e.forEach((o,s)=>{o.id=s});const n=[],r=[],a=e.map(()=>[]),c={ambiguous:0,tooFewStops:0};for(const[o,s]of t.features.entries()){if(s.properties?.Object!=="RoutePassenger"||s.geometry?.type!=="LineString")continue;const i=ot(s.properties.Transport);if(!i||i==="air")continue;const l=s.geometry.coordinates;if(l.length<2)continue;const d=new V;d.addLine(o,l);const f=d.segments.at(-1);if(!f)continue;const w=f.progressStart+f.length,M=j(l[0],l.at(-1))<=25,y=[];for(const S of e){if(S.mode!==i)continue;const b=ct(d.nearby(S.point,50),w,M);if(b){if(b.ambiguous){c.ambiguous++;continue}y.push({stop:S,positions:b.positions})}}const x=s.properties.Stop;if(typeof x=="number"&&Number.isInteger(x)&&(y.sort((S,b)=>S.positions[0].distance-b.positions[0].distance||S.stop.sourceId-b.stop.sourceId),y.length=Math.min(y.length,Math.max(0,x))),y.length<2){c.tooFewStops++;continue}const p=y.flatMap(({stop:S,positions:b})=>b.map(A=>({stop:S,position:A}))).sort((S,b)=>S.position.progress-b.position.progress||S.stop.sourceId-b.stop.sourceId),u=n.length,g=s.properties.Color,m=typeof g=="string"&&/^#[0-9a-fA-F]{6}$/.test(g)?g:st[i].color,I={id:u,sourceId:o,mode:i,color:m,line:l,name:String(s.properties.Name||`노선 #${o+1}`),occurrences:[]};n.push(I);const k=new Map;for(const{stop:S,position:b}of p){const A=r.length,N=k.get(S.id)??0;k.set(S.id,N+1);const F={id:A,routeId:u,stopId:S.id,position:b,occurrenceIndex:N};r.push(F),a[S.id].push(A),I.occurrences.push(A)}}return{stops:e,routes:n,occurrences:r,occurrencesByStop:a,excluded:c}}function dt(h,t,e){return C(h.routes[t.routeId].line,t.position,e.position)}let ut=class{items=[];get length(){return this.items.length}push(t){let e=this.items.length;for(this.items.push(t);e>0;){const n=e-1>>1;if(this.items[n].distance<=t.distance)break;this.items[e]=this.items[n],e=n}this.items[e]=t}pop(){const t=this.items[0],e=this.items.pop();if(!this.items.length||!e)return t;let n=0;for(;n*2+1<this.items.length;){const r=n*2+1,a=r+1,c=a<this.items.length&&this.items[a].distance<this.items[r].distance?a:r;if(this.items[c].distance>=e.distance)break;this.items[n]=this.items[c],n=c}return this.items[n]=e,t}};function ht(h){return h.slice().reverse()}function lt(h){const t=[];for(const e of h)t.push(...t.length?e.coordinates.slice(1):e.coordinates);return t}class ft{adjacency=[];stopNodes;index=new V;lines=new Map;events=new Map;endpointNodes=new Map;stopAtNode=new Map;activeStops=new Set;componentIds=new Int32Array(0);componentSizes=[];featureComponents=new Map;constructor(t,e,n){this.stopNodes=e.map(()=>null);for(const c of n)this.activeStops.add(c);const r=new Set,a=new Map;for(const c of t.features){if(!this.walkable(c.properties??{}))continue;const o=c.geometry?.coordinates;if(!(!o||o.length<2)){r.add(this.key(o[0])),r.add(this.key(o.at(-1)));for(const s of o){const i=this.key(s);a.set(i,(a.get(i)??0)+1)}}}for(const[c,o]of t.features.entries()){if(!this.walkable(o.properties??{}))continue;const s=o.geometry?.coordinates;if(!s||s.length<2)continue;this.lines.set(c,s),this.index.addLine(c,s);const i=Q(s),l=[];for(let d=0;d<s.length;d++){if(d!==0&&d!==s.length-1&&!r.has(this.key(s[d]))&&(a.get(this.key(s[d]))??0)<2)continue;const f=s[d],w=this.endpoint(f);l.push({node:w,position:{point:f,distance:0,progress:i[d],segmentIndex:Math.min(d,s.length-2),fraction:d===s.length-1?1:0}})}this.events.set(c,l)}for(const c of e){if(!this.activeStops.has(c.id))continue;const o=this.index.nearest(c.point,150);if(!o)continue;const s=this.node(),i=this.node();this.stopNodes[c.id]=s,this.stopAtNode.set(s,c.id),this.events.get(o.featureId).push({node:i,position:o}),this.connect(s,i,[c.point,o.point],o.distance)}for(const[c,o]of this.events){const s=this.lines.get(c);o.sort((i,l)=>i.position.progress-l.position.progress||i.node-l.node);for(let i=1;i<o.length;i++){const l=o[i-1],d=o[i],f=Math.max(0,d.position.progress-l.position.progress),w=C(s,l.position,d.position);this.connect(l.node,d.node,w,f)}}
+}const st={bus:{label:"버스",color:"#00a85a",route:!0},train:{label:"기차",color:"#ff4d28",route:!0},tram:{label:"전차",color:"#b000ff",route:!0},subway:{label:"지하철",color:"#006dff",route:!0},ship:{label:"선박",color:"#005bce",route:!0},ferry:{label:"페리",color:"#00a7bd",route:!0},air:{label:"항공",color:"#5364ff",route:!1}},nt={Bus:"bus",Train:"train",Tram:"tram",Subway:"subway",Ship:"ship",Ferry:"ferry",Airplane:"air"};function ot(h){return typeof h=="string"?nt[h]??null:null}const E=100,K=h=>[h[0]*111320,h[1]*111320],z=(h,t)=>`${h},${t}`;class V{segments=[];cells=new Map;addLine(t,e){let n=0;for(let r=1;r<e.length;r++){const a=e[r-1],c=e[r],o=j(a,c);if(!(o>0))continue;const s=this.segments.length;this.segments.push({featureId:t,segmentIndex:r-1,start:a,end:c,progressStart:n,length:o});const[i,l]=K(a),[d,f]=K(c);for(let w=Math.floor(Math.min(i,d)/E);w<=Math.floor(Math.max(i,d)/E);w++)for(let M=Math.floor(Math.min(l,f)/E);M<=Math.floor(Math.max(l,f)/E);M++){const y=z(w,M);this.cells.has(y)||this.cells.set(y,[]),this.cells.get(y).push(s)}n+=o}}nearby(t,e){const[n,r]=K(t),a=new Set,c=[];const dx=e/Math.max(.1,Math.cos(t[1]*Math.PI/180));for(let o=Math.floor((n-dx)/E);o<=Math.floor((n+dx)/E);o++)for(let s=Math.floor((r-e)/E);s<=Math.floor((r+e)/E);s++)for(const i of this.cells.get(z(o,s))??[]){if(a.has(i))continue;a.add(i);const l=this.segments[i],d=H(t,l.start,l.end);d.distance>e||c.push({...d,progress:l.progressStart+d.fraction*l.length,segmentIndex:l.segmentIndex,featureId:l.featureId})}return c.sort((o,s)=>o.distance-s.distance||o.featureId-s.featureId||o.progress-s.progress)}nearest(t,e){return this.nearby(t,e)[0]??null}}const it={bus:"StopBus",train:"StopPassengerTrain",tram:"StopTram",subway:"StopSubway",ship:"StopPassengerShip",ferry:"StopFerry"};function rt(h){if(typeof h!="string")return null;const t=new Set(h.split(",").map(e=>e.trim()));for(const[e,n]of Object.entries(it))if(t.has(n))return e;return null}function ct(h,t,e){if(!h.length)return null;const n=h.slice().sort((o,s)=>o.progress-s.progress),r=[];for(const o of n){const s=r.at(-1);s&&o.progress-s.at(-1).progress<=25?s.push(o):r.push([o])}const a=r.map(o=>o.reduce((s,i)=>i.distance<s.distance?i:s)).sort((o,s)=>o.distance-s.distance||o.progress-s.progress),c=a.filter(o=>o.distance<=a[0].distance+5);if(c.length===2&&e){const o=c.find(i=>i.progress<=25),s=c.find(i=>t-i.progress<=25);if(o&&s&&o!==s)return{positions:[o,s],ambiguous:!1}}return{positions:[a[0]],ambiguous:c.length>1}}function at(h,t){const e=h.features.flatMap((o,s)=>{const i=rt(o.properties?.Category);return!i||o.geometry?.type!=="Point"?[]:[{id:0,sourceId:s,mode:i,point:o.geometry.coordinates,name:String(o.properties?.Name||`정류장 #${s+1}`)}]});const atlasIds=new Map;e.forEach((o,s)=>{o.id=s;const id=h.features[o.sourceId]?.properties?.StopId;if(Number.isSafeInteger(id)&&id>=0)atlasIds.set(id,atlasIds.has(id)?null:o)});const n=[],r=[],a=e.map(()=>[]),c={ambiguous:0,tooFewStops:0};for(const[o,s]of t.features.entries()){if(s.properties?.Object!=="RoutePassenger"||s.geometry?.type!=="LineString")continue;const i=ot(s.properties.Transport);if(!i||i==="air")continue;const l=s.geometry.coordinates;if(l.length<2)continue;const d=new V;d.addLine(o,l);const f=d.segments.at(-1);if(!f)continue;const w=f.progressStart+f.length,M=j(l[0],l.at(-1))<=25,y=[],ordered=atlasStops(s.properties.StopOrder,atlasIds,i,d,w,s.properties.Cyclic===true);if(!ordered)for(const S of e){if(S.mode!==i)continue;const b=ct(d.nearby(S.point,50),w,M);if(b){if(b.ambiguous){c.ambiguous++;continue}y.push({stop:S,positions:b.positions})}}const x=s.properties.Stop;if(typeof x=="number"&&Number.isInteger(x)&&(y.sort((S,b)=>S.positions[0].distance-b.positions[0].distance||S.stop.sourceId-b.stop.sourceId),y.length=Math.min(y.length,Math.max(0,x))),!ordered&&y.length<2){c.tooFewStops++;continue}const p=ordered||y.flatMap(({stop:S,positions:b})=>b.map(A=>({stop:S,position:A}))).sort((S,b)=>S.position.progress-b.position.progress||S.stop.sourceId-b.stop.sourceId),u=n.length,g=s.properties.Color,m=typeof g=="string"&&/^#[0-9a-fA-F]{6}$/.test(g)?g:st[i].color,I={id:u,sourceId:o,mode:i,color:m,line:l,ordered:!!ordered,cyclic:!!ordered&&s.properties.Cyclic===true,name:String(s.properties.Name||`노선 #${o+1}`),occurrences:[]};n.push(I);const k=new Map;for(const{stop:S,position:b}of p){const A=r.length,N=k.get(S.id)??0;k.set(S.id,N+1);const F={id:A,routeId:u,stopId:S.id,position:b,occurrenceIndex:N};r.push(F),a[S.id].push(A),I.occurrences.push(A)}}return{stops:e,routes:n,occurrences:r,occurrencesByStop:a,excluded:c}}function dt(h,t,e){return C(h.routes[t.routeId].line,t.position,e.position)}let ut=class{items=[];get length(){return this.items.length}push(t){let e=this.items.length;for(this.items.push(t);e>0;){const n=e-1>>1;if(this.items[n].distance<=t.distance)break;this.items[e]=this.items[n],e=n}this.items[e]=t}pop(){const t=this.items[0],e=this.items.pop();if(!this.items.length||!e)return t;let n=0;for(;n*2+1<this.items.length;){const r=n*2+1,a=r+1,c=a<this.items.length&&this.items[a].distance<this.items[r].distance?a:r;if(this.items[c].distance>=e.distance)break;this.items[n]=this.items[c],n=c}return this.items[n]=e,t}};function ht(h){return h.slice().reverse()}function lt(h){const t=[];for(const e of h)t.push(...t.length?e.coordinates.slice(1):e.coordinates);return t}class ft{adjacency=[];stopNodes;index=new V;lines=new Map;events=new Map;endpointNodes=new Map;stopAtNode=new Map;activeStops=new Set;componentIds=new Int32Array(0);componentSizes=[];featureComponents=new Map;constructor(t,e,n){this.stopNodes=e.map(()=>null);for(const c of n)this.activeStops.add(c);const r=new Set,a=new Map;for(const c of t.features){if(!this.walkable(c.properties??{}))continue;const o=c.geometry?.coordinates;if(!(!o||o.length<2)){r.add(this.key(o[0])),r.add(this.key(o.at(-1)));for(const s of o){const i=this.key(s);a.set(i,(a.get(i)??0)+1)}}}for(const[c,o]of t.features.entries()){if(!this.walkable(o.properties??{}))continue;const s=o.geometry?.coordinates;if(!s||s.length<2)continue;this.lines.set(c,s),this.index.addLine(c,s);const i=Q(s),l=[];for(let d=0;d<s.length;d++){if(d!==0&&d!==s.length-1&&!r.has(this.key(s[d]))&&(a.get(this.key(s[d]))??0)<2)continue;const f=s[d],w=this.endpoint(f);l.push({node:w,position:{point:f,distance:0,progress:i[d],segmentIndex:Math.min(d,s.length-2),fraction:d===s.length-1?1:0}})}this.events.set(c,l)}for(const c of e){if(!this.activeStops.has(c.id))continue;const o=this.index.nearest(c.point,150);if(!o)continue;const s=this.node(),i=this.node();this.stopNodes[c.id]=s,this.stopAtNode.set(s,c.id),this.events.get(o.featureId).push({node:i,position:o}),this.connect(s,i,[c.point,o.point],o.distance)}for(const[c,o]of this.events){const s=this.lines.get(c);o.sort((i,l)=>i.position.progress-l.position.progress||i.node-l.node);for(let i=1;i<o.length;i++){const l=o[i-1],d=o[i],f=Math.max(0,d.position.progress-l.position.progress),w=C(s,l.position,d.position);this.connect(l.node,d.node,w,f)}}
     this.componentIds=new Int32Array(this.adjacency.length).fill(-1);
     this.componentSizes=[];
     for(let start=0;start<this.adjacency.length;start++){
@@ -376,7 +456,7 @@ class et{
     const component=this.featureComponents.get(nearest.featureId);
     return{distance:Math.round(nearest.distance*10)/10,featureId:nearest.featureId,component:component??null,componentNodes:component==null?0:this.componentSizes[component]??0};
   }
-  walkable(t){return O(t.Object,"Pathway")||O(t.Object,"Road")&&t.Category!=="Highway"}key(t){return`${t[0]},${t[1]}`}node(){const t=this.adjacency.length;return this.adjacency.push([]),t}endpoint(t){const e=this.key(t),n=this.endpointNodes.get(e);if(n!==void 0)return n;const r=this.node();return this.endpointNodes.set(e,r),r}connect(t,e,n,r,a=this.adjacency){t!==e&&(a[t].push({to:e,distance:r,coordinates:n}),a[e].push({to:t,distance:r,coordinates:ht(n)}))}search(t,e,n){const r=new Float64Array(t.length).fill(1/0),a=Array(t.length),c=new Int32Array(t.length).fill(-1),o=new ut,s=new Map;for(r[e]=0,o.push({node:e,distance:0});o.length;){const i=o.pop();if(i.distance!==r[i.node]||i.distance>n)continue;const l=this.stopAtNode.get(i.node);if(l!==void 0){const d=[];for(let f=i.node;f!==e;f=c[f]){const w=a[f];if(!w)break;d.push(w)}s.set(l,{distance:i.distance,seconds:i.distance/v.walkingMetersPerSecond,coordinates:lt(d.reverse())})}for(const d of t[i.node]){const f=i.distance+d.distance;f>n||f>=r[d.to]||(r[d.to]=f,a[d.to]=d,c[d.to]=i.node,o.push({node:d.to,distance:f}))}}return s}fromStop(t,e){const n=this.stopNodes[t];return n===null?new Map:this.search(this.adjacency,n,e)}fromPlace(t,e){const n=Math.min(v.walkingSnapMeters,e),r=this.index.nearby(t,n),a=r[0];if(!a)return new Map;const c=this.adjacency.slice(),o=c.length;c.push([]);const s=Math.min(n,Math.max(75,a.distance+25)),i=new Set;for(const l of r){if(l.distance>s||i.size>=30)break;if(i.has(l.featureId))continue;i.add(l.featureId);const d=this.events.get(l.featureId),f=this.lines.get(l.featureId);let w=d.findIndex(y=>y.position.progress>=l.progress);w<0&&(w=d.length-1);const M=new Set([Math.max(0,w-1),w]);for(const y of M){const x=d[y],p=C(f,l,x.position),u=[t,l.point,...p.slice(1)],g=l.distance+Math.abs(l.progress-x.position.progress);c[x.node]=c[x.node].slice(),this.connect(o,x.node,u,g,c)}}return this.search(c,o,e)}}const pt={bus:25,train:60,tram:22,subway:40,ship:30,ferry:20},L=300,Y=120;class gt{items=[];get length(){return this.items.length}push(t){let e=this.items.length;for(this.items.push(t);e;){const n=e-1>>1;if(this.items[n].seconds<=t.seconds)break;this.items[e]=this.items[n],e=n}this.items[e]=t}pop(){const t=this.items[0],e=this.items.pop();if(this.items.length){let n=0;for(;2*n+1<this.items.length;){const r=2*n+1,a=r+1,c=a<this.items.length&&this.items[a].seconds<this.items[r].seconds?a:r;if(this.items[c].seconds>=e.seconds)break;this.items[n]=this.items[c],n=c}this.items[n]=e}return t}}function $(h,t=h.coordinates){return{kind:"walk",distance:h.distance,seconds:h.seconds,coordinates:t}}function W(h,t){return{kind:"wait",distance:0,seconds:h,coordinates:[],stopPoint:t}}function mt(h){const t=[];for(const e of h){const n=t.at(-1);e.kind==="ride"&&n?.kind==="ride"&&n.routeId===e.routeId&&n.coordinates.length&&e.coordinates.length&&j(n.coordinates.at(-1),e.coordinates[0])<.1?(n.distance+=e.distance,n.seconds+=e.seconds,n.toStop=e.toStop,n.coordinates.push(...e.coordinates.slice(1))):t.push({...e,coordinates:e.coordinates.slice()})}return t}const SUBWAY_STATION_WALK_SECONDS=180;
+  walkable(t){return O(t.Object,"Pathway")||O(t.Object,"Road")&&t.Category!=="Highway"}key(t){return`${t[0]},${t[1]}`}node(){const t=this.adjacency.length;return this.adjacency.push([]),t}endpoint(t){const e=this.key(t),n=this.endpointNodes.get(e);if(n!==void 0)return n;const r=this.node();return this.endpointNodes.set(e,r),r}connect(t,e,n,r,a=this.adjacency){t!==e&&(a[t].push({to:e,distance:r,coordinates:n}),a[e].push({to:t,distance:r,coordinates:ht(n)}))}search(t,e,n){const r=new Float64Array(t.length).fill(1/0),a=Array(t.length),c=new Int32Array(t.length).fill(-1),o=new ut,s=new Map;for(r[e]=0,o.push({node:e,distance:0});o.length;){const i=o.pop();if(i.distance!==r[i.node]||i.distance>n)continue;const l=this.stopAtNode.get(i.node);if(l!==void 0){const d=[];for(let f=i.node;f!==e;f=c[f]){const w=a[f];if(!w)break;d.push(w)}s.set(l,{distance:i.distance,seconds:i.distance/v.walkingMetersPerSecond,coordinates:lt(d.reverse())})}for(const d of t[i.node]){const f=i.distance+d.distance;f>n||f>=r[d.to]||(r[d.to]=f,a[d.to]=d,c[d.to]=i.node,o.push({node:d.to,distance:f}))}}return s}fromStop(t,e){const n=this.stopNodes[t];return n===null?new Map:this.search(this.adjacency,n,e)}fromPlace(t,e){const n=Math.min(v.walkingSnapMeters,e),r=this.index.nearby(t,n),a=r[0];if(!a)return new Map;const c=this.adjacency.slice(),o=c.length;c.push([]);const s=Math.min(n,Math.max(75,a.distance+25)),i=new Set;for(const l of r){if(l.distance>s||i.size>=30)break;if(i.has(l.featureId))continue;i.add(l.featureId);const d=this.events.get(l.featureId),f=this.lines.get(l.featureId);let w=d.findIndex(y=>y.position.progress>=l.progress);w<0&&(w=d.length-1);const M=new Set([Math.max(0,w-1),w]);for(const y of M){const x=d[y],p=C(f,l,x.position),u=[t,l.point,...p.slice(1)],g=l.distance+Math.abs(l.progress-x.position.progress);c[x.node]=c[x.node].slice(),this.connect(o,x.node,u,g,c)}}return this.search(c,o,e)}}const pt={bus:25,train:60,tram:22,subway:40,ship:30,ferry:20},L=300,Y=120;class gt{items=[];get length(){return this.items.length}push(t){let e=this.items.length;for(this.items.push(t);e;){const n=e-1>>1;if(this.items[n].seconds<=t.seconds)break;this.items[e]=this.items[n],e=n}this.items[e]=t}pop(){const t=this.items[0],e=this.items.pop();if(this.items.length){let n=0;for(;2*n+1<this.items.length;){const r=2*n+1,a=r+1,c=a<this.items.length&&this.items[a].seconds<this.items[r].seconds?a:r;if(this.items[c].seconds>=e.seconds)break;this.items[n]=this.items[c],n=c}this.items[n]=e}return t}}function $(h,t=h.coordinates){return{kind:"walk",distance:h.distance,seconds:h.seconds,coordinates:t}}function W(h,t){return{kind:"wait",distance:0,seconds:h,coordinates:[],stopPoint:t}}function mt(h){const t=[];for(const e of h){const n=t.at(-1);e.kind==="ride"&&n?.kind==="ride"&&n.routeId===e.routeId&&n.coordinates.length&&e.coordinates.length&&j(n.coordinates.at(-1),e.coordinates[0])<.1?(n.distance+=e.distance,n.seconds+=e.seconds,n.toStop=e.toStop,n.toStopId=e.toStopId,n.stops+=e.stops,n.coordinates.push(...e.coordinates.slice(1))):t.push({...e,coordinates:e.coordinates.slice()})}return t}const SUBWAY_STATION_WALK_SECONDS=180;
 class TransitCostHeap{
   items=[];
   get length(){return this.items.length}
@@ -389,11 +469,11 @@ class yt{
     this.data=at(pois,routes);
     const stopCount=this.data.stops.length,stopBySource=new Map(this.data.stops.map(stop=>[stop.sourceId,stop]));
     for(const station of entranceTable?.stations??[]){
-      const platformStopIds=[...new Set((station.platformStopFeatureIds??[]).map(sourceId=>stopBySource.get(sourceId)?.id).filter(id=>id!==undefined))];
+      const platformStopIds=[...new Set((station.platformStopFeatureIds??[]).map(sourceId=>stopBySource.get(sourceId)?.mode==="subway"?stopBySource.get(sourceId).id:undefined).filter(id=>id!==undefined))];
       for(const stopId of platformStopIds)this.stationPlatforms.set(stopId,platformStopIds);
       const stationEntrances=[];
       for(const entrance of station.entrances??[]){
-        if(!Array.isArray(entrance.coordinates)||entrance.coordinates.length<2||!platformStopIds.length)continue;
+        if(!Array.isArray(entrance.coordinates)||entrance.coordinates.length<2||!entrance.coordinates.slice(0,2).every(Number.isFinite)||!platformStopIds.some(id=>j(this.data.stops[id].point,entrance.coordinates)<1200))continue;
         stationEntrances.push({id:stopCount+this.entrances.length+stationEntrances.length,name:entrance.name||station.name,coordinates:entrance.coordinates,platformStopIds,stationId:station.id,stationName:station.name});
       }
       if(!stationEntrances.length)continue;
@@ -408,13 +488,7 @@ class yt{
     const dwellByMode={bus:25,train:120,tram:30,subway:60,ship:120,ferry:120};
     for(const route of this.data.routes){
       const speed=pt[route.mode]/3.6,dwellSeconds=dwellByMode[route.mode]??30;
-      for(let index=1;index<route.occurrences.length;index++){
-        const from=this.data.occurrences[route.occurrences[index-1]],to=this.data.occurrences[route.occurrences[index]],distance=to.position.progress-from.position.progress;
-        if(distance<.1)continue;
-        const coordinates=dt(this.data,from,to),seconds=distance/speed+dwellSeconds;
-        this.rides[from.id].push({to:to.id,distance,seconds,dwellSeconds,coordinates});
-        this.rides[to.id].push({to:from.id,distance,seconds,dwellSeconds,coordinates:coordinates.slice().reverse()});
-      }
+      atlasRides(this,route,speed,dwellSeconds);
     }
   }
   accessScore(strategy,access){return strategy==="least-walking"?access.distance*1e6+access.seconds:access.seconds*1000}
@@ -531,14 +605,14 @@ class yt{
           for(let i=0;i<sameStopOccs.length;i++){
             const nextOcc=sameStopOccs[i];
             if(this.data.occurrences[nextOcc].routeId===occ.routeId)continue;
-            relax(occKey(nextOcc,false),curSec,curWalk,nextXfer,k,5,null);
+            relax(occKey(nextOcc,false),curSec+60,curWalk,nextXfer,k,5,60);
           }
           const platformPeers=this.stationPlatforms.get(occ.stopId);
           if(platformPeers){
             for(let i=0;i<platformPeers.length;i++){
               const toStopId=platformPeers[i];
               if(toStopId===occ.stopId)continue;
-              const toStop=this.data.stops[toStopId],meters=j(stop.point,toStop.point),secs=meters/walkSpeed;
+              const toStop=this.data.stops[toStopId],meters=j(stop.point,toStop.point),secs=60+meters/walkSpeed;
               const xferObj={distance:meters,seconds:secs,coordinates:[stop.point,toStop.point]};
               const peerOccs=this.data.occurrencesByStop[toStopId];
               for(let p=0;p<peerOccs.length;p++){
@@ -559,7 +633,7 @@ class yt{
           for(let i=0;i<stopOccs.length;i++){
             const nextOcc=stopOccs[i];
             if(alightedRouteId>=0&&this.data.occurrences[nextOcc].routeId===alightedRouteId)continue;
-            relax(occKey(nextOcc,false),curSec,curWalk,curXfer,k,4,null);
+            relax(occKey(nextOcc,false),curSec+60,curWalk,curXfer,k,4,60);
           }
         }
         const edges=walkAdj[u];
@@ -589,19 +663,21 @@ class yt{
       }else if(step.kind===1){
         flushWalk();
         const ride=step.data,fromOcc=this.data.occurrences[step.from>>1],toOcc=this.data.occurrences[step.key>>1],route=this.data.routes[fromOcc.routeId];
-        legs.push({kind:"ride",distance:ride.distance,seconds:ride.seconds,dwellSeconds:ride.dwellSeconds,coordinates:ride.coordinates,routeId:route.id,routeName:route.name,mode:route.mode,color:route.color,fromStop:this.data.stops[fromOcc.stopId].name,toStop:this.data.stops[toOcc.stopId].name});
+        legs.push({kind:"ride",distance:ride.distance,seconds:ride.seconds,dwellSeconds:ride.dwellSeconds,coordinates:ride.coordinates,routeId:route.id,routeName:route.name,mode:route.mode,color:route.color,
+          ordered:route.ordered,cyclic:route.cyclic,stops:1,nextStop:this.data.stops[toOcc.stopId].name,
+          fromStopId:fromOcc.stopId,toStopId:toOcc.stopId,fromStop:this.data.stops[fromOcc.stopId].name,toStop:this.data.stops[toOcc.stopId].name});
       }else if(step.kind===3){
         walkBuf.push(step.data);
-      }else if(step.kind===6){
+      }else if(step.kind===5||step.kind===4){flushWalk();legs.push(W(step.data,this.data.stops[this.data.occurrences[step.key>>1].stopId].point))}else if(step.kind===6){
         flushWalk();
-        if(step.data.distance>.1)legs.push($(step.data));
+        legs.push({...$(step.data),seconds:Math.max(0,step.data.seconds-60)});legs.push(W(60,step.data.coordinates.at(-1)));
       }else{
         flushWalk();
       }
     }
     flushWalk();
     const merged=mt([...legs,...bestEgress.legs]);
-    return{journey:{strategy,legs:merged,distance:merged.reduce((total,leg)=>total+leg.distance,0),seconds:merged.reduce((total,leg)=>total+leg.seconds,0),walkingDistance:merged.filter(leg=>leg.kind==="walk").reduce((total,leg)=>total+leg.distance,0),transfers:xferArr[bestKey],estimatedAccess,accessDebug:{origin:origins.debug,destination:destinations.debug},assumptions:["stops inferred from route geometry","bidirectional service","mode-specific stop dwell time","subway access chooses the fastest entrance plus 3-minute station walk","missing pedestrian links use a 1.25x straight-line estimate","no fixed wait or transfer penalty","no transfer walking distance limit"]}};
+    return{journey:{strategy,legs:merged,distance:merged.reduce((total,leg)=>total+leg.distance,0),seconds:merged.reduce((total,leg)=>total+leg.seconds,0),walkingDistance:merged.filter(leg=>leg.kind==="walk").reduce((total,leg)=>total+leg.distance,0),transfers:xferArr[bestKey],estimatedAccess,accessDebug:{origin:origins.debug,destination:destinations.debug},assumptions:[merged.some(leg=>leg.kind==="ride"&&!leg.ordered)?"inferred bidirectional service":"exported stop order","mode-specific stop dwell time","subway access chooses the fastest entrance plus 3-minute station walk","missing pedestrian links use a 1.25x straight-line estimate","no fixed wait or transfer penalty","no transfer walking distance limit"]}};
   }
   route(origin,destination){
     const first=this.routeOne(origin,destination,"shortest-time");

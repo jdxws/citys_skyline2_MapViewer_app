@@ -44,7 +44,7 @@ public final class Importer {
             "node_modules", "Styles", "GeoJSON", "GeoTIFF", "Shapefile", "assets", "$RECYCLE.BIN", "System Volume Information"));
     private static final Set<String> GENERIC_NAMES = new HashSet<>(Arrays.asList(
             "data", "exported_files", "dist", "snapshots", "export", "exports"));
-    private static final Pattern HASH_NAME = Pattern.compile("^[0-9a-fA-F]{16}$");
+    private static final Pattern HASH_NAME = Pattern.compile("(?i)^[0-9a-f]{16}(?:-lite)?(?:-[0-9]+)?$");
     private static final Pattern DATASET_ID = Pattern.compile("\"datasetId\"\\s*:\\s*\"([0-9a-f]{16})\"");
     private static final long SPACE_MARGIN = 50L * 1024 * 1024;
 
@@ -183,22 +183,33 @@ public final class Importer {
         if (!prepared.isEmpty()) return prepared;
         if (!found.isEmpty()) {
             throw new ImportException("这是未处理的原始 exported_files（缺少 manifest.json 和 water-mask.png）。"
-                    + "请先在电脑版 SKYLENS Desktop 里导入，再把电脑版地图库中的快照文件夹打成 ZIP 传到手机，"
+                    + "请先在电脑版 SKYLENS Atlas Desktop 里导入，再把电脑版地图库中的快照文件夹打成 ZIP 传到手机，"
                     + "或直接导入游戏生成的快照（ModsData/SkylensAtlas/snapshots 或 ModsData/CityMap/snapshots）。");
         }
         throw new ImportException("没有找到地图快照。所选内容里需要有 GeoJSON 文件夹，并且同级有 manifest.json 和 water-mask.png。");
     }
 
+    private static boolean isLite(String metadata) throws ImportException {
+        try {
+            return "lite-v1".equals(new JSONObject(metadata).optString("archiveProfile"));
+        } catch (JSONException e) {
+            throw new ImportException("快照清单损坏，请重新导出");
+        }
+    }
+
     static void checkPrepared(SourceNode dir) throws IOException {
         SourceNode manifest = child(dir, "manifest.json");
         if (manifest == null) throw new ImportException("manifest.json 不存在，快照可能已损坏");
-        if (datasetId(readText(manifest, 8 * 1024 * 1024)) == null) {
+        String metadata = readText(manifest, 8 * 1024 * 1024);
+        boolean lite = isLite(metadata);
+        if (datasetId(metadata) == null) {
             throw new ImportException("manifest.json 中没有有效的快照 ID（datasetId）");
         }
         SourceNode geo = child(dir, "GeoJSON");
         Set<String> names = new HashSet<>();
         if (geo != null) for (SourceNode c : geo.children()) names.add(c.name());
         for (String file : REQUIRED_GEOJSON) {
+            if (lite && (file.equals("Network_Boundary.json") || file.equals("Zoning_Boundary.json"))) continue;
             if (!names.contains(file)) throw new ImportException("快照不完整：缺少 GeoJSON/" + file);
         }
     }
@@ -215,9 +226,16 @@ public final class Importer {
         String manifest = readText(new FileNode(manifestFile), 8 * 1024 * 1024);
         String id = datasetId(manifest);
         if (id == null) throw new ImportException("manifest.json 中没有有效的快照 ID（datasetId）");
-        MapEntry entry = new MapEntry(id, name, source, System.currentTimeMillis(), Files.size(stage),
+        String finalName = name;
+        if (isGenericName(source)) {
+            try {
+                String cityName = new JSONObject(manifest).optString("cityName", "").trim();
+                if (!cityName.isEmpty()) finalName = cityName.length() > 80 ? cityName.substring(0, 80) : cityName;
+            } catch (JSONException ignored) { }
+        }
+        MapEntry entry = new MapEntry(id, finalName, source, System.currentTimeMillis(), Files.size(stage),
                 featureCount(manifest, "Building_Boundary.json"), roadCount(manifest),
-                featureCount(manifest, "POI_Location.json"), featureCount(manifest, "Route_Centerline.json"));
+                featureCount(manifest, "POI_Location.json"), featureCount(manifest, "Route_Centerline.json"), isLite(manifest));
         MapEntry previous = library.get(id);
         if (previous != null) entry = entry.withName(previous.name); // 重新导入时保留用户改过的名字
         library.install(stage, entry);
@@ -259,10 +277,15 @@ public final class Importer {
         }
     }
 
+    private static boolean isGenericName(String displayName) {
+        String base = displayName == null ? "" : displayName.trim().replaceFirst("(?i)\\.zip$", "");
+        return base.isEmpty() || HASH_NAME.matcher(base).matches() || GENERIC_NAMES.contains(base.toLowerCase(Locale.ROOT));
+    }
+
     static String nameFor(String displayName, SourceNode node, int count) {
         String base = displayName == null ? "" : displayName.trim();
         if (base.toLowerCase(Locale.ROOT).endsWith(".zip")) base = base.substring(0, base.length() - 4);
-        if (base.isEmpty() || HASH_NAME.matcher(base).matches() || GENERIC_NAMES.contains(base.toLowerCase(Locale.ROOT))) {
+        if (isGenericName(displayName)) {
             base = "城市地图 " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date());
         }
         return count > 1 ? base + " · " + node.name() : base;

@@ -43,7 +43,7 @@ test('turn rules are one-way and every strategy respects the same blocked moveme
   const features = [...points, line([east, north], 'Forward')]
   const route = startWorker(features, [...restrictions, { point: east, blocked: [[2, 2]] }])
   const forward = route(start, end)
-  assert.equal(forward.routes.length, 3)
+  assert.deepEqual(forward.routes.map(r=>r.strategy),['fastest','shortest','avoid-traffic','highway','few-turns'])
   for (const alternative of forward.routes) {
     assert.deepEqual(alternative.featureIds, [0, 2, 3, 1])
     assert(alternative.coordinates.every(pair => pair.length === 2))

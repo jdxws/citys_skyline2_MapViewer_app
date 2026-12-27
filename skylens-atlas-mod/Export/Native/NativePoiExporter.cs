@@ -187,7 +187,7 @@ namespace SkylensAtlas.Export.Native
 
         private readonly struct PoiWriteState
         {
-            internal PoiWriteState(string name, string district, string street, int number, string category, string objectType)
+            internal PoiWriteState(string name, string district, string street, int number, string category, string objectType, int stopId)
             {
                 Name = name;
                 District = district;
@@ -195,6 +195,7 @@ namespace SkylensAtlas.Export.Native
                 Number = number;
                 Category = category;
                 ObjectType = objectType;
+                StopId = stopId;
             }
 
             internal string Name { get; }
@@ -203,6 +204,7 @@ namespace SkylensAtlas.Export.Native
             internal int Number { get; }
             internal string Category { get; }
             internal string ObjectType { get; }
+            internal int StopId { get; }
         }
 
         private static readonly Action<JsonTextWriter, PoiWriteState> WritePoiProperties = (w, s) =>
@@ -213,6 +215,7 @@ namespace SkylensAtlas.Export.Native
             GeoJsonStreamWriter.WriteProp(w, "Address_Number", s.Number);
             GeoJsonStreamWriter.WriteProp(w, "Category", s.Category);
             GeoJsonStreamWriter.WriteProp(w, "Object", s.ObjectType);
+            if (s.StopId >= 0) GeoJsonStreamWriter.WriteProp(w, "StopId", s.StopId);
         };
 
         internal static int Export(NativeSharedData shared, string filePath)
@@ -243,7 +246,8 @@ namespace SkylensAtlas.Export.Native
                     var category = FormatCategories(poi.Categories);
                     var objectType = poi.ObjectFlags.ToString("G");
 
-                    var state = new PoiWriteState(name, district, street, poi.Address.Number, category, objectType);
+                    var state = new PoiWriteState(name, district, street, poi.Address.Number, category, objectType,
+                        poi.ObjectFlags == NativePoiObjectFlags.POITransport && shared.EntityManager.HasComponent<Game.Routes.TransportStop>(poi.Entity) ? poi.Entity.Index : -1);
                     writer.WritePointFeature(poi.Wgs84Location, state, WritePoiProperties);
                 }
             });

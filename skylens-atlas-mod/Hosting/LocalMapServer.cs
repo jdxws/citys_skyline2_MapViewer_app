@@ -108,6 +108,13 @@ namespace SkylensAtlas.Hosting
                 if (!path.StartsWith(prefix, StringComparison.Ordinal)) { Reject(response, 404); return; }
                 var relative = path.Substring(prefix.Length);
                 if (relative.Length == 0) relative = "index.html";
+                // Only include snapshots published to this loopback session.
+                if (relative == "atlas-history.json")
+                {
+                    Send(response, Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(_published.Keys)),
+                        "application/json; charset=utf-8", method == "HEAD");
+                    return;
+                }
                 if (relative == "session.json")
                 {
                     var id = Volatile.Read(ref _snapshotId);

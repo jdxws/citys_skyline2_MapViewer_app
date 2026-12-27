@@ -38,6 +38,15 @@ namespace SkylensAtlas
         [SettingsUISection(Section, ExportGroup)]
         public bool PreciseTerrain { get; set; }
 
+        [SettingsUISection(Section, ExportGroup)]
+        public bool CreateZip { get; set; }
+
+        [SettingsUISection(Section, ExportGroup)]
+        [SettingsUIDisableByCondition(typeof(SkylensAtlasSetting), nameof(IsLiteZipDisabled))]
+        public bool LiteZip { get; set; }
+
+        public bool IsLiteZipDisabled() => !CreateZip;
+
         [SettingsUIDirectoryPicker]
         [SettingsUISection(Section, ExportGroup)]
         public string ExportDirectory
@@ -71,6 +80,10 @@ namespace SkylensAtlas
 
         [SettingsUIButton]
         [SettingsUISection(Section, AppsGroup)]
+        public bool OpenWebAppButton { set { _mod.OpenWebApp(); } }
+
+        [SettingsUIButton]
+        [SettingsUISection(Section, AppsGroup)]
         public bool DownloadWindowsAppButton { set { _mod.OpenWindowsAppDownload(); } }
 
         [SettingsUIButton]
@@ -82,7 +95,7 @@ namespace SkylensAtlas
         public override void SetDefaults()
         {
             _exportDirectory = Mod.GetDefaultSnapshotsDirectory();
-            PreciseTerrain = false;
+            PreciseTerrain = CreateZip = LiteZip = false;
             _status = "Ready";
             _busy = false;
         }
@@ -121,12 +134,18 @@ namespace SkylensAtlas
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "恢复默认导出路径" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "将导出目录重置回默认的 ModsData\\SkylensAtlas\\snapshots。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "高精度地形和水深" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "同时生成 ZIP" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "导出后在快照目录旁生成 ZIP 文件，打开导出目录时会选中它。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "使用轻量 ZIP" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "仅影响 ZIP，保留建筑高度、路况与用地汇总，省去高程、水深、精细道路面和完整分区。需使用 0.3.0 或更新版查看器。" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "使用 Float32 保存海拔与水深的小数部分，改善等高线和浅水岸线。栅格文件大小约为默认模式的两倍。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "当前状态" },
-                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "下载 Windows 桌面版 App" },
-                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "打开 GitHub Releases 页面下载 SKYLENS Atlas Windows 离线客户端，退出游戏也能浏览地图。" },
-                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "下载 Android 手机版 App" },
-                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "打开 GitHub Releases 页面下载 SKYLENS Atlas Android 离线客户端，支持导入与电脑互通的快照 ZIP。" }
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "打开在线网页版 SKYLENS Atlas Web" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "在浏览器中打开 SKYLENS Atlas Web（支持免安装直接导入快照 ZIP 离线浏览）。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "下载 SKYLENS Atlas Desktop" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "打开 GitHub Releases 页面下载 SKYLENS Atlas Desktop 离线客户端，退出游戏也能浏览地图。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "下载 SKYLENS Atlas Mobile" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "打开 GitHub Releases 页面下载 SKYLENS Atlas Mobile 离线客户端，支持导入与电脑互通的快照 ZIP。" }
                 };
             }
 
@@ -149,12 +168,18 @@ namespace SkylensAtlas
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "恢復預設匯出路徑" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "將匯出目錄重設為預設的 ModsData\\SkylensAtlas\\snapshots。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "高精度地形與水深" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "同時產生 ZIP" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "匯出後在快照資料夾旁產生 ZIP 檔。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "使用輕量 ZIP" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "只影響 ZIP，保留建築高度、路況和分區統計，省去地形、水深、精細道路面與完整分區。需要 0.3.0 或更新版。" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "以 Float32 保留海拔與水深的小數部分，改善等高線及淺水岸線。柵格檔案大小約為預設模式的兩倍。" },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "狀態" },
-                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "下載 Windows 桌面版 App" },
-                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "開啟 GitHub Releases 頁面下載 SKYLENS Atlas Windows 離線用戶端。" },
-                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "下載 Android 手機版 App" },
-                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "開啟 GitHub Releases 頁面下載 SKYLENS Atlas Android 離線用戶端。" }
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "開啟線上網頁版 SKYLENS Atlas Web" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "在瀏覽器中開啟 SKYLENS Atlas Web，免安裝即可匯入快照 ZIP 離線瀏覽。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "下載 SKYLENS Atlas Desktop" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "開啟 GitHub Releases 頁面下載 SKYLENS Atlas Desktop 離線用戶端。" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "下載 SKYLENS Atlas Mobile" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "開啟 GitHub Releases 頁面下載 SKYLENS Atlas Mobile 離線用戶端。" }
                 };
             }
 
@@ -177,12 +202,18 @@ namespace SkylensAtlas
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "기본 경로로 초기화" },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "내보내기 폴더를 기본 ModsData\\SkylensAtlas\\snapshots 경로로 되돌립니다." },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "고정밀 지형 및 수심" },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "ZIP 파일도 만들기" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "스냅샷 폴더 옆에 ZIP 파일을 만듭니다." },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "경량 ZIP 사용" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "ZIP에서 지형, 수심, 상세 도로 및 구역 도형을 제외합니다. 뷰어 0.3.0 이상이 필요합니다." },
                     { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "Float32로 고도 및 수심의 소수점을 보존합니다. 래스터 파일 크기가 약 두 배가 됩니다." },
                     { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "상태" },
-                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Windows 앱 다운로드" },
-                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "GitHub Releases에서 SKYLENS Atlas Windows 오프라인 뷰어를 다운로드합니다." },
-                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "Android 앱 다운로드" },
-                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "GitHub Releases에서 SKYLENS Atlas Android 오프라인 뷰어를 다운로드합니다." }
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "SKYLENS Atlas Web 열기" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "설치 없이 브라우저에서 스냅샷 ZIP을 가져와 오프라인으로 볼 수 있는 웹 버전을 엽니다." },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "SKYLENS Atlas Desktop 다운로드" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "GitHub Releases에서 SKYLENS Atlas Desktop 오프라인 뷰어를 다운로드합니다." },
+                    { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "SKYLENS Atlas Mobile 다운로드" },
+                    { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "GitHub Releases에서 SKYLENS Atlas Mobile 오프라인 뷰어를 다운로드합니다." }
                 };
             }
 
@@ -203,11 +234,17 @@ namespace SkylensAtlas
                 { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "Reset export path" },
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.ResetExportDirectoryButton)), "Reset the export directory back to the default ModsData\\SkylensAtlas\\snapshots folder." },
                 { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "High-precision terrain and water depth" },
+                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "Also create ZIP" },
+                { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.CreateZip)), "Write a ZIP next to the snapshot folder and select it when opening the export directory." },
+                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "Use lightweight ZIP" },
+                { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.LiteZip)), "Omit elevation, depth, road surfaces and zoning geometry from the ZIP only. Keeps building heights, traffic and zoning totals. Requires viewer 0.3.0 or newer." },
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.PreciseTerrain)), "Keep fractional elevations and shallow water using Float32. Raster files will be about twice the default size." },
                 { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.Status)), "Status" },
-                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Download Windows App" },
+                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "Open SKYLENS Atlas Web" },
+                { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.OpenWebAppButton)), "Open the install-free SKYLENS Atlas Web PWA in your browser to import and view snapshot ZIPs offline." },
+                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Download SKYLENS Atlas Desktop" },
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadWindowsAppButton)), "Open GitHub Releases to download the SKYLENS Atlas offline viewer for Windows." },
-                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "Download Android App" },
+                { _setting.GetOptionLabelLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "Download SKYLENS Atlas Mobile" },
                 { _setting.GetOptionDescLocaleID(nameof(SkylensAtlasSetting.DownloadAndroidAppButton)), "Open GitHub Releases to download the SKYLENS Atlas offline viewer APK for Android." }
             };
         }

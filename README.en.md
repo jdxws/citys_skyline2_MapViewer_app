@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="skylens-desktop-source/assets/icon.png" width="128" height="128" alt="SKYLENS icon">
+  <img src="skylens-desktop-source/assets/icon.png" width="128" height="128" alt="SKYLENS Atlas">
 </p>
 
-<h1 align="center">SKYLENS Map Viewer</h1>
+<h1 align="center">SKYLENS Atlas</h1>
 
 [简体中文](README.md) | [English](README.en.md)
 
@@ -11,22 +11,76 @@
 </p>
 
 <p align="center">
-  Windows x64 · Android 8.0+ · Offline · GPL-3.0-only
+  Windows x64 · Android 8.0+ · Web / PWA · GPL-3.0-only
 </p>
 
 ---
 
 ## Overview
 
-**SKYLENS Map Viewer** is an offline map viewer for **Cities: Skylines II**, built on [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps). It provides Windows and Android clients for exploring city snapshots, inspecting buildings and roads, viewing city statistics, and trying experimental route planning. The applications still use the names SKYLENS and SKYLENS Desktop.
+**SKYLENS Atlas** is an offline map viewer for **Cities: Skylines II**, built on [SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps). It provides Windows, Android and browser clients for exploring city snapshots, inspecting buildings and roads, viewing city statistics, and trying experimental route planning.
 
 > **Note:** This project is developed with AI assistance.
 
-Both clients include the map interface and load city snapshots locally. You can explore your city on a computer or phone without launching the game, connecting to the internet, or uploading city data.
+Windows and Android include the map viewer. The web version downloads offline resources on first use. Once ready, you can reopen imported maps offline in the same browser. Snapshots from SKYLENS Atlas and SKYLENS MAPS stay on your device.
 
 Use it to examine road networks, explore transit connections, compare district population and land use, or show your city on a phone. A snapshot represents **the city at the time of export**: export and import again to see later changes. The viewer cannot open game saves directly, edit your city, or write changes back to the game.
 
 **First steps: download a client → export a snapshot from the game → import it → open the map.**
+
+## What's new in v0.3.0
+
+- Open Tools → City data → Areas to color districts by up to seven indicators. Enable Districts and Map legend when exporting a map to include the scale and units.
+- Measure a path to see its terrain profile. Grade uses at least eight continuous metres of elevation data. Missing or too-short measurements display a dash. Ground slope may differ from a bridge deck or tunnel.
+- New snapshots can use the city name and a short playthrough identifier for comparisons. Legacy name matches remain suggestions. Desktop preserves custom names and groups full and lite editions.
+- Try Harborview on the Web. After setup, imported maps work offline.
+
+The **SKYLENS Atlas** mod now shares its name and icon with **SKYLENS Atlas Desktop** for Windows, **SKYLENS Atlas Mobile** for Android and **SKYLENS Atlas Web**. Desktop keeps the original library path and Android keeps its application ID.
+
+Open **Tools → Info** to check the snapshot ID, creation date, feature counts and listed layers. Lite snapshots also show their source ID. This page reads existing metadata and adds no files to exports. See the [compatibility test report in Chinese](docs/v0.3.0-beta-测试报告.md).
+
+The local build is v0.3.0. Check [Releases](https://github.com/jdxws/citys_skyline2_MapViewer_app/releases) for published packages. Existing full snapshots open directly. To plan journeys using the game's stop order, export once with the updated mod.
+
+| Version | Where to start | What to try |
+| --- | --- | --- |
+| Beta.1 | City data → Overview / More | Both pages show the same city population, alongside distinct district and Bureau figures. |
+| Beta | Library / Tools → Info | Search and sort maps on Windows and Android. The web app verifies offline cache writes. Android Back dismisses the current tool, ruler or dashboard first. |
+| dev.2 | Tools → View | Select Smooth, Balanced or Quality. Smooth draws roads first and loads buildings at zoom 14, when searching or in 3D. Drag the bottom panel on phones to resize it. |
+| dev.3 | Tools → Layers / Places | Switch between Standard, Simple and Dark basemaps, toggle layers, inspect roads and buildings, add notes to pins, save favorites or measure a path. Pins and camera positions stay on this device per snapshot. |
+| dev.4 | Route planning | Compare driving routes, see traffic along the way and check highway distance, turns and estimated delay. Transit results indicate whether the direction follows the game's stop order. |
+| dev.5 | Tools → View → City data | Review population, economy, finances, employment and education. Tap a slow road in Traffic to locate it. Use Areas to compare districts, Compare to see changes over time and More for the original tables. |
+| dev.6 | City data → Charts / Export | Explore time series, population structure and district shares. Save chart PNGs, draw a map extent or customize the print layout. |
+
+**Trends and shares**
+
+- In **Tools → View → City data → Charts**, open **Trends** for measured treasury balances and completed-year GDP. Forecasts and partial years stay out of the series.
+- Use **Dates** to add snapshots of the same city. The viewer plots population, unemployment, GDP, city finances and other metrics only if two distinct dates have values. Use export time if older snapshots lack game time. Drag the slider to inspect observations. Unemployment changes use percentage points.
+- **People** shows age, education and employment breakdowns. **Districts** ranks shares of residents, GDP, tax revenue, businesses, water, power and other totals. Only reporting districts contribute to the denominator. Individual charts can be saved as PNG.
+
+**Compare two dates in the same city**
+
+Import both snapshots and open the newer one. Under **City data → Compare**, select the older snapshot as the baseline. Older exports lack a stable city ID, so check the city manually. The in-game viewer lists snapshots opened during the current game session. Change is the current value minus the baseline. Unemployment changes use percentage points. Dashes indicate missing values.
+
+**City population** is the same in Overview and More. New snapshots use the game's moved-in population. Older snapshots fall back to the sum of all four age groups.
+
+**District residents** counts eligible residents associated with a building in a district. New exports exclude tourists, external commuters and deceased citizens. Citizens without a mapped home or district can still cause a difference. District density and mean age use the mapped population.
+
+City GDP per capita divides the sum of district GDP by city population. District GDP per capita requires a unique name match, the new counting rules and a positive resident count. **More → Bureau of Statistics** retains the original population and per-capita figures.
+
+Existing maps remain readable. To refresh district counts, export again with Beta.1 or later and import the new snapshot. Previous exports lack individual resident flags. Comparisons omit district resident changes between counting methods, and trends only use comparable counts.
+
+Traffic averages use the length of each observed travel direction as its weight and exclude missing speeds.
+
+## Web viewer and portable snapshots (dev.1+)
+
+The web library groups the full and lightweight versions of each snapshot on one card. Each version keeps its own name and camera and can be removed independently.
+
+See [SKYLENS Atlas Web setup and usage](skylens-web/README.md) for local preview, hosting and offline use.
+
+- Enable **Also create ZIP** for background compression. Both ZIP options start off. The full snapshot folder is always preserved.
+- **Use lightweight ZIP** omits the two rasters and detailed road and zoning polygons. The water mask, 3D buildings, traffic, navigation and zoning totals remain available. Use viewer 0.3.0 or later. Choose a full ZIP for terrain and contours.
+- Import an older complete snapshot ZIP or a new archive in the browser library. Keep the original file in case the browser clears its local storage.
+- Metro diagrams support custom titles, light or dark themes, fitted output, interchange and terminus markers, and station counts. An optional backdrop uses the existing water mask and elevation data. It follows the schematic station layout and is not to scale.
 
 ## Upstream project and documentation
 
@@ -53,13 +107,13 @@ The local map server launched by the upstream game mod depends on the game and m
 - **Public facility icons:** identify parking, schools, police, fire stations, healthcare, parks, utilities, and other facilities.
 - **City statistics:** compare citywide and district data, including residents, households, employees, companies, average age, gender ratio, profits, wages, area, and population density.
 - **Land-use statistics:** calculate residential, commercial, office, and industrial areas on demand instead of reading all large datasets when opening a map.
-- **Driving routes:** compare fastest, shortest-distance, and avoid-congestion options. With **SKYLENS Atlas** snapshots (`Road_Turns.json` and `Road_Traffic.json`), routes respect CS2 intersection lane connections, forbidden/unsafe turns, mid-road U-turn restrictions, and per-direction actual-speed traffic congestion (older snapshots fall back to road `Volume`).
+- **Driving routes:** compare fastest, shortest-distance, and avoid-congestion options. Development builds also offer Prefer highways and Fewer turns. With **SKYLENS Atlas** snapshots (`Road_Turns.json` and `Road_Traffic.json`), routes respect CS2 intersection lane connections, forbidden/unsafe turns, mid-road U-turn restrictions, and per-direction actual-speed traffic congestion (older snapshots fall back to road `Volume`).
 - **Experimental transit routes:** compare least-walking, fewest-transfer, and shortest-time options across buses, trains, trams, subways, ships, and ferries.
 - **Subway entrances:** build an entrance index during import and consider access walking, station walking, transit segments, and total estimated time.
 - **Detailed road geometry:** load road surface outlines on demand to reduce initial loading time and memory use.
 - **Shared snapshot format:** import the same prepared snapshot ZIP on Windows and Android.
 - **Map image export:** export square PNG maps on both clients, with controls for resolution, extent, layers, labels, legends, and individual transit lines.
-- **Subway diagram export:** choose lines, station labels, legends, and layout quality, then save a square PNG or SVG diagram.
+- **Subway diagram export:** choose lines, station labels, legends, and layout quality, then save a fitted or square PNG or SVG diagram.
 
 ## Screenshots
 
@@ -123,20 +177,20 @@ Find the snapshot folder containing `GeoJSON/`, `manifest.json`, and `water-mask
 
 ### Windows
 
-1. Open SKYLENS Desktop.
+1. Open SKYLENS Atlas Desktop (formerly SKYLENS Desktop).
 2. Choose “Select ZIP…” or “Select folder…”, or drag the snapshot into the window.
 3. Wait for the import to finish.
 4. Open the map from your library.
 
-The default map library location is:
+The default library remains in the following folder. If you changed it, check the path at the bottom of the window.
 
 ```text
-%APPDATA%\skylens-desktop\library
+%APPDATA%\SKYLENS Desktop\library
 ```
 
 ### Android
 
-1. Open SKYLENS.
+1. Open SKYLENS Atlas Mobile.
 2. Choose “Select ZIP…” or “Select folder…”.
 3. Wait for the import to finish. Large snapshots may take longer; keep the screen awake.
 4. Open the map from your library.
@@ -177,11 +231,12 @@ When present, `Network_Boundary.json` is retained for the optional detailed-road
 
 ## Export maps and subway diagrams
 
-Click the image export button in the lower-right corner of the map, choose an export type and settings, generate a preview, and save the result locally. Both clients support this feature; Android uses the system file picker to save files.
+Select **Export** on the map, generate a preview, then save it through the system file picker or the browser download.
 
-- **City map:** export a square PNG of the current view or the whole city, with a choice of resolution, layers, labels, legends, and individual transit lines.
-- **Subway diagram:** select lines, station labels, legends, and layout quality, then export a square PNG or SVG. Diagram layout does not represent actual geographic distances.
-- **Resolution:** presets of 1024, 2048, 4096, and 8192 pixels, or an integer side length from 256 to 8192 pixels. Device capabilities may impose a lower practical limit.
+- **City maps** support the current view, the entire road network, a 3D perspective or a rectangle drawn by touch or mouse. A 2D export fits the selection with north at the top.
+- **Page layout** offers square, 4:3, 16:9, 9:16, landscape and portrait A4, and a custom map aspect ratio. Choose a solid or transparent base and optional title, north arrow, scale bar, legend and local export time. Terrain, water and other selected layers remain visible on transparent paper.
+- **Rail diagrams** support fitted or preset canvases, light and dark themes, PNG and SVG. They use exported stop order to draw a return to the same junction, with a geometric fallback for older data. Distances are schematic.
+- **Resolution** uses the long edge, from 256 to 8192 pixels. Mobile PNGs are capped at 4096, or 2048 if reported device memory is at most 4 GB. Actual limits depend on GPU and available memory.
 
 **Generation time depends on resolution, city data size, enabled layers, line and station counts, layout quality, and the device's CPU, GPU, memory, and WebView performance.** Phones usually take longer; start with 1024 or 2048 pixels and standard layout quality. Higher resolutions increase memory use and processing time: doubling the side length quadruples the pixel count. Subway SVG avoids PNG rasterization and encoding, but still requires layout computation. See the [image export guide (Chinese)](skylens-desktop-source/docs/MAP-EXPORT.md) for detailed options and limitations.
 
@@ -197,7 +252,7 @@ Snapshots with Bureau of Statistics GDP data show the game year, observed days, 
 
 Set an origin and a destination to calculate driving and public transit routes.
 
-> **Route planning results are for reference only; check snapshot compatibility and known limitations.** Enhanced snapshots exported by **SKYLENS Atlas** include `Road_Turns.json` and `Road_Traffic.json`, allowing driving routes to follow CS2 intersection turn restrictions (including forbidden/unsafe turns, medians, and blocking illegal mid-road U-turns) and per-direction traffic congestion. Snapshots without `Road_Turns.json` cannot enforce intersection turning restrictions. Transit routing does not yet distinguish a line's forward and reverse travel directions along roads, so boarding directions, stop connections, and transfer suggestions may be incorrect.
+> **Route planning results are for reference only; check snapshot compatibility and known limitations.** Enhanced snapshots exported by **SKYLENS Atlas** include `Road_Turns.json` and `Road_Traffic.json`, allowing driving routes to follow CS2 intersection turn restrictions (including forbidden/unsafe turns, medians, and blocking illegal mid-road U-turns) and per-direction traffic congestion. Snapshots without `Road_Turns.json` cannot enforce intersection turning restrictions. From dev.4, transit routing follows exported stop order when available. If stops cannot be matched, the viewer flags the direction as an estimate and assumes two-way service.
 
 Select a building or facility and set it as the origin in its details panel. Select another object and set it as the destination, then view the route-planning results. If no route is found, try two locations near connected roads or transit stops.
 
@@ -206,8 +261,10 @@ Select a building or facility and set it as the origin in its details panel. Sel
 - **Fastest:** estimates travel time using per-direction congestion speed ratios from `Road_Traffic.json` (when present, otherwise falling back to `Volume`), road speed limits, and traffic-signal nodes.
 - **Shortest distance:** prioritizes a shorter total distance.
 - **Avoid congestion:** increases the cost of genuinely congested travel directions (falling back to high-`Volume` segments on older snapshots) without penalizing busy free-flowing highways.
+- **Prefer highways (dev.4+)** favors highway segments when selecting a route.
+- **Fewer turns (dev.4+)** favors making fewer turns on trips of similar duration.
 
-Travel times are snapshot-based estimates and do not reproduce the game's live traffic simulation.
+Several preferences can produce the same path. These two preferences affect route selection only. The displayed time still uses traffic from the snapshot.
 
 ### Public transit
 
@@ -215,9 +272,11 @@ Travel times are snapshot-based estimates and do not reproduce the game's live t
 - **Least walking:** prioritizes less walking.
 - **Fewest transfers:** prioritizes fewer transfers.
 
-Supported modes include buses, trams, subways, trains, ships, and ferries. Subway access connects the origin to a nearby usable entrance and adds a fixed station-walking allowance; the reverse process is used at the destination. Stop dwell times are included according to transport mode.
+Supported modes include buses, trams, subways, trains, ships, and ferries. Subway access connects the origin to a nearby usable entrance and adds a fixed station-walking allowance; the reverse process is used at the destination. Stop dwell times are included according to transport mode. From dev.4, each transfer includes a one-minute allowance. Actual waits depend on service frequency.
 
 ## Build from source
+
+See the [web guide](skylens-web/README.md) to build and preview the browser version. After editing the shared map interface, run `npm run build:export` in the desktop project to update Windows and Android assets. For the browser version, follow with `npm run build:pwa`. Before building the game mod, run `.\sync-web.ps1` in `skylens-atlas-mod` to convert the web modules to the format the game expects.
 
 ### Prerequisites
 
@@ -250,12 +309,12 @@ Build the installer and portable executable:
 npm run dist
 ```
 
-Expected outputs for version 0.2.2:
+The current development build produces two files by default.
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.2.2-Setup.exe
-  SKYLENS Desktop-0.2.2-Portable.exe
+  SKYLENS Atlas Desktop-0.3.0-Setup.exe
+  SKYLENS Atlas Desktop-0.3.0-Portable.exe
 ```
 
 The installer uses a wizard, allows changing the installation directory, and defaults to installing for the current user. The first build needs an internet connection to download npm dependencies, Electron, and NSIS tools. A successful build should still be followed by installation, launch, and uninstall checks. Additional packaging instructions are available in the [Chinese publishing guide](docs/发布与Windows安装包.md).
@@ -313,6 +372,7 @@ Both platforms reuse the SKYLENS MAPS frontend with a local map library, offline
 
 ```text
 .
+├─ skylens-web/                    Offline web viewer, browser library and build scripts
 ├─ skylens-atlas-mod/              SKYLENS Atlas CS2 mod source (enhanced snapshots & local server)
 ├─ skylens-desktop-source/         Windows / Electron source
 │  ├─ app/                         Bundled map frontend
@@ -337,7 +397,7 @@ Local maps, exports, dependencies, build outputs, and installation packages are 
 - The detailed road surface layer is visual only; use road centerlines for property selection.
 - Travel times are estimates based on road speeds, traffic volume, signal nodes, and fixed stop-time assumptions.
 - **Limited turning-restriction recognition on legacy snapshots:** export with **SKYLENS Atlas** (`Road_Turns.json`) to enforce intersection turn rules and block illegal mid-road U-turns; older snapshots without this file may still include turns across solid markings.
-- **Transit travel direction is not distinguished:** forward and reverse directions along roads are not yet differentiated, which can affect boarding directions, stop connections, and transfers.
+- **Transit direction depends on the snapshot.** The updated mod records `StopId` on stops and `StopOrder` and `Cyclic` on passenger lines. With older data or incomplete matches, the viewer infers stops from geometry and assumes two-way service. Double-check directions and transfers on one-way and circular lines.
 - Android device memory and WebView versions affect loading speed and the largest usable snapshot size.
 - Compatibility with future game or mod versions is not guaranteed.
 

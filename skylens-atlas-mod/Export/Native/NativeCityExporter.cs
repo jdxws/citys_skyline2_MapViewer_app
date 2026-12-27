@@ -61,6 +61,20 @@ namespace SkylensAtlas.Export.Native
             var sharedMs = sw.ElapsedMilliseconds;
 
             capture = shared.Capture;
+            try
+            {
+                var cityConfig = world.GetExistingSystemManaged<Game.City.CityConfigurationSystem>();
+                var name = cityConfig?.cityName?.Trim();
+                if (!string.IsNullOrEmpty(name)) capture.CityName = name;
+            }
+            catch (Exception ex)
+            {
+                Mod.Log.Warn("SKYLENS Atlas could not read cityName: " + ex.Message);
+            }
+            // Same playthrough value that the game writes to SaveInfo.sessionGuid.
+            // Only read the current value. Saving and session management stay with the game.
+            try { capture.Playthrough = Game.PSI.Telemetry.GetCurrentSession(); }
+            catch (Exception) { capture.Playthrough = Guid.Empty; }
             // 3. Copy zoning cells for deferred writing. All ECS access ends on this thread.
             sw.Restart();
             var zoningCount = NativeZoningExporter.Capture(shared, Path.Combine(geoJsonDir, "Zoning_Boundary.json"));

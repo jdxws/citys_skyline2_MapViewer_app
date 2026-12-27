@@ -1,5 +1,9 @@
 const cellSize = .001
 const cell = value => Math.floor(value / cellSize)
+const METERS_PER_DEG = 111320
+const GROUND_LOT_RE = /\b(Extractor|Landfill|Forestry|Farmland|Quarry|OilField|Fishery)\b/i
+const AIRFIELD_NAME_RE = /\b(airport|airfield|runway)\b|机场|機場|공항/i
+const UTILITY_CAT_RE = /\b(Power|Waste|Water)\b/i
 
 function insideRing(x, y, ring) {
   let inside = false
@@ -8,6 +12,43 @@ function insideRing(x, y, ring) {
     if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside
   }
   return inside
+}
+
+export function polygonAreaMeters2(geometry) {
+  const polys = geometry?.type === 'Polygon' ? [geometry.coordinates] :
+    geometry?.type === 'MultiPolygon' ? geometry.coordinates : []
+  let total = 0
+  for (const poly of polys) {
+    const outer = poly?.[0]
+    if (!Array.isArray(outer) || outer.length < 3) continue
+    let latSum = 0
+    for (let i = 0; i < outer.length; i++) latSum += outer[i][1]
+    const cosLat = Math.cos((latSum / outer.length) * Math.PI / 180)
+    const sx = METERS_PER_DEG * cosLat, sy = METERS_PER_DEG
+    let sum = 0
+    for (let i = 0, j = outer.length - 1; i < outer.length; j = i++) {
+      sum += (outer[j][0] * sx) * (outer[i][1] * sy) - (outer[i][0] * sx) * (outer[j][1] * sy)
+    }
+    total += Math.abs(sum) * 0.5
+  }
+  return total
+}
+
+// Prevent open-lot parcels (airports, quarries, landfills) and wide industrial/utility yards
+// with a single tall spire/chimney from extruding the entire fenced lot into a giant solid slab.
+export function sanitizeExtrusionHeight(properties, geometry, rawHeight) {
+  if (!Number.isFinite(rawHeight) || rawHeight <= 0) return 0
+  const obj = String(properties?.Object ?? '')
+  const cat = String(properties?.Category ?? '')
+  const zone = String(properties?.Zoning ?? '')
+  const label = `${properties?.Asset ?? ''} ${properties?.Name ?? ''}`
+  if (GROUND_LOT_RE.test(obj) || GROUND_LOT_RE.test(cat)) return 0
+  const area = polygonAreaMeters2(geometry)
+  if ((AIRFIELD_NAME_RE.test(label) && area > 40000) ||
+      (/\bTransportation\b/i.test(cat) && area > 200000)) return 0
+  if (area > 120000 && (!zone || zone === 'None')) return Math.min(rawHeight, 26)
+  if (area > 45000 && (zone === 'Industrial' || UTILITY_CAT_RE.test(cat))) return Math.min(rawHeight, 28)
+  return rawHeight
 }
 
 export function matchBuildingHeights(footprints, heights) {
@@ -66,13 +107,15 @@ export function matchBuildingHeights(footprints, heights) {
     if (matches.has(id)) ambiguous.add(id)
     else matches.set(id, properties.height_m)
   }
-  return {
-    type: 'FeatureCollection',
-    features: [...matches].filter(([id]) => !ambiguous.has(id)).map(([id, height]) => {
-      const { id: featureId, geometry, properties } = footprints.features[id]
-      const { Category, Zoning, _isPark } = properties ?? {}
-      return { type: 'Feature', id: featureId, geometry,
-        properties: { Category, Zoning, _isPark, height_m: height } }
-    }),
+  const features = []
+  for (const [id, rawHeight] of matches) {
+    if (ambiguous.has(id)) continue
+    const { id: featureId, geometry, properties } = footprints.features[id]
+    const height = sanitizeExtrusionHeight(properties, geometry, rawHeight)
+    if (height <= 0) continue
+    const { Category, Zoning, _isPark } = properties ?? {}
+    features.push({ type: 'Feature', id: featureId, geometry,
+      properties: { Category, Zoning, _isPark, height_m: height } })
   }
+  return { type: 'FeatureCollection', features }
 }

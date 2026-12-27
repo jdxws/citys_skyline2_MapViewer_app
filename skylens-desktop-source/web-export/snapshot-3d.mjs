@@ -1,6 +1,7 @@
+import { installAtlas } from './atlas-tools.mjs'
 import { installTraffic } from './snapshot-traffic.mjs'
 import { snapshotSession, readSnapshot } from './export-renderer.mjs'
-import { createDemSource, elevationColors, readTerrainTiff } from './snapshot-terrain.mjs'
+import { createDemSource, normalizeTerrainTheme, readTerrainTiff, terrainPalette } from './snapshot-terrain.mjs'
 import { matchBuildingHeights } from './snapshot-buildings.mjs'
 import { buildElevatedRoadGeometry, buildHighDetailElevatedRoadGeometry, create3DRoadLayer } from './snapshot-roads-3d.mjs'
 import { installCameraControls, normalizeBearing } from './camera-controls.mjs'
@@ -37,21 +38,45 @@ const ICON_3D = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" str
 const ICON_2D = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.2 7.5 3.5l5 1.7L17 3.5v11.3l-4.5 1.7-5-1.7L3 16.5V5.2Z"/><path d="M7.5 3.5v11.3M12.5 5.2v11.3"/></svg>'
 const ICON_TERRAIN = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 15.5 7.6 6.8l3.5 5.4 2.3-3.1 4.1 6.4H2.5Z"/><path d="M6.2 9.4 7.8 10.6 9.3 9.5"/></svg>'
 
-const LIGHT_3D = {
-  anchor: 'viewport',
-  color: '#fff8ec',
-  intensity: 0.42,
-  position: [1.35, 320, 48],
+const ATMOSPHERE_3D = {
+  standard: {
+    light: { anchor: 'viewport', color: '#fff8ec', intensity: 0.40, position: [1.35, 320, 48] },
+    sky: {
+      'sky-color': '#bfd7ea',
+      'horizon-color': '#eef2ec',
+      'fog-color': '#e8ece8',
+      'sky-horizon-blend': 0.52,
+      'horizon-fog-blend': 0.82,
+      'fog-ground-blend': 0.88,
+    },
+  },
+  simple: {
+    light: { anchor: 'viewport', color: '#ffffff', intensity: 0.34, position: [1.35, 320, 52] },
+    sky: {
+      'sky-color': '#dde3e1',
+      'horizon-color': '#eff1ee',
+      'fog-color': '#f4f4ef',
+      'sky-horizon-blend': 0.55,
+      'horizon-fog-blend': 0.84,
+      'fog-ground-blend': 0.90,
+    },
+  },
+  dark: {
+    light: { anchor: 'viewport', color: '#9bc0cf', intensity: 0.36, position: [1.35, 315, 44] },
+    sky: {
+      'sky-color': '#0b151b',
+      'horizon-color': '#13232c',
+      'fog-color': '#15252b',
+      'sky-horizon-blend': 0.55,
+      'horizon-fog-blend': 0.84,
+      'fog-ground-blend': 0.90,
+    },
+  },
 }
 
-const SKY_3D = {
-  'sky-color': '#bfd7ea',
-  'horizon-color': '#eef2ec',
-  'fog-color': '#e8ece8',
-  'sky-horizon-blend': 0.52,
-  'horizon-fog-blend': 0.82,
-  'fog-ground-blend': 0.88,
-}
+const currentTheme = () => normalizeTerrainTheme(
+  document.documentElement.dataset.atlasTheme || window.atlasPrefs?.theme
+)
 
 function ensureDock() {
   let dock = document.getElementById('sk-map-dock')
@@ -100,12 +125,14 @@ async function init(map) {
     ({ root, snapshotId } = await snapshotSession())
     manifest = await readSnapshot(root, 'manifest.json')
   } catch { return }
+  if (manifest.archiveProfile === 'lite-v1') document.documentElement.classList.add('atlas-lite')
   const terrainFile = 'GeoTIFF/Elevation.tif', heightFile = 'GeoJSON/Building_Heights.json'
   const hasTerrain = manifest.supplemental?.terrain?.file === terrainFile || !!manifest.cartoFiles?.[terrainFile]
   const hasBuildings = manifest.supplemental?.buildingHeights?.file === heightFile
   const dock = ensureDock()
   const traffic = makeDockButton('sk-traffic-trigger', '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h14v-3l-2-5H5l-2 5v3Zm2 0v2m10-2v2M4 9h12M6 11h1m6 0h1"/></svg>')
   installTraffic(map, root, manifest, traffic, dock, readSnapshot)
+  installAtlas(map,dock,{root,manifest,snapshotId})
   if (!hasTerrain && !hasBuildings) return
   const viewControl = makeDockButton('sk-3d-trigger', ICON_3D)
   const terrainControl = makeDockButton('sk-terrain-trigger', ICON_TERRAIN)
@@ -126,7 +153,7 @@ async function init(map) {
   document.body.append(legend, status)
 
   let active = false, relief = false, preference, camera, entryBearing, controls, prevLight, prevSky
-  let assetPromise, terrainPromise, loadedAssets = null
+  let assetPromise, terrainPromise, loadedAssets = null, loadedTerrain = null, reliefTheme = null
   let activeRoads3D = null, highDetailRoads3D = null, roadMountSeq = 0
   let savedElevatedOpacity = null, savedTunnelArrows = null, savedTunnelFilters = null
   let savedHighDetailFilter = undefined, highDetailFilterApplied = false
@@ -149,17 +176,24 @@ async function init(map) {
 
     dock.setAttribute('aria-label', localized('地图视图工具', 'Map view tools', '지도 보기 도구'))
 
+    const theme = currentTheme()
+    const palette = terrainPalette(theme)
+    const stats = loadedTerrain?.stats ?? { lo: 0, hi: 1000, minorStep: 25, majorStep: 100 }
+    const fmtM = v => Math.round(v).toLocaleString(document.documentElement.lang || 'zh-CN')
     legend.replaceChildren()
     const legendTitle = document.createElement('div')
     legendTitle.className = 'sk-terrain-title'
-    legendTitle.textContent = localized('高程（米）· 等高线 25 m / 100 m',
-      'Elevation (m) · 25 m / 100 m contours', '고도(m) · 등고선 25m / 100m')
+    const stepText = `${stats.minorStep} m / ${stats.majorStep} m`
+    legendTitle.textContent = theme === 'simple'
+      ? localized(`地形浮雕 · 等高线 ${stepText}`, `Relief shading · ${stepText} contours`, `지형 음영 · 등고선 ${stepText}`)
+      : localized(`高程（米）· 等高线 ${stepText}`, `Elevation (m) · ${stepText} contours`, `고도(m) · 등고선 ${stepText}`)
     const ramp = document.createElement('div')
     ramp.className = 'sk-terrain-ramp'
-    ramp.style.background = `linear-gradient(to right, ${elevationColors.map(([height, rgb]) => `rgb(${rgb.join(',')}) ${height / 10}%`).join(', ')})`
+    ramp.style.background = `linear-gradient(to right, ${palette.stops.map(([stop, rgb]) => `rgb(${rgb.join(',')}) ${Math.round(stop * 100)}%`).join(', ')})`
     const ticks = document.createElement('div')
     ticks.className = 'sk-terrain-ticks'
-    for (const value of ['0', '500', '1000+']) {
+    const mid = (stats.lo + stats.hi) / 2
+    for (const value of [fmtM(stats.lo), fmtM(mid), fmtM(stats.hi)]) {
       const tick = document.createElement('span')
       tick.textContent = value
       ticks.append(tick)
@@ -177,13 +211,16 @@ async function init(map) {
       const dem = readTerrainTiff(await response.arrayBuffer())
       await import('./proj4.js')
       if (!window.proj4 || !window.skylensRegisterProtocol) throw new Error('DEM renderer unavailable')
-      return createDemSource(dem, window.proj4, snapshotId, window.skylensRegisterProtocol)
+      const src = createDemSource(dem, window.proj4, snapshotId, window.skylensRegisterProtocol)
+      loadedTerrain = src
+      return src
     })().catch(error => { terrainPromise = null; throw error })
   }
 
   async function loadAssets() {
     const buildings = async () => {
       if (!hasBuildings) return null
+      await window.atlasScene?.buildings()
       const source = map.getSource('buildings')
       const current = await source?.getData?.()
       const [footprints, heights] = await Promise.all([
@@ -194,12 +231,16 @@ async function init(map) {
       return matched.features.length ? matched : null
     }
     const network = async () => {
+      if (!hasTerrain || window.atlasPrefs?.mode === 'smooth') return null
       const source = map.getSource('network')
       const current = await source?.getData?.()
       if (current?.type === 'FeatureCollection') return current
       return readSnapshot(root, 'GeoJSON/Network_Centerline.json')
     }
-    const results = await Promise.allSettled([loadTerrain(), buildings(), network()])
+    const flat = window.atlasPrefs?.mode === 'smooth' && hasBuildings && !relief
+    const results = await Promise.allSettled([flat ? null : loadTerrain(), buildings(), network()])
+    if (flat && (results[1].status === 'rejected' || !results[1].value) && hasTerrain)
+      results[0] = (await Promise.allSettled([loadTerrain()]))[0]
     const errors = results.slice(0, 2).filter(r => r.status === 'rejected').map(r => r.reason.message)
     if (errors.length) assetPromise = null
     const terrain = results[0].status === 'fulfilled' ? results[0].value : null
@@ -216,22 +257,33 @@ async function init(map) {
     return { terrain, buildings: buildingData, networkData, roads3d, errors }
   }
 
-  function showRelief(show, source) {
-    if (show && !map.getLayer(reliefId)) {
-      const before = map.getLayersOrder?.().find(id => map.getLayer(id)?.type !== 'background')
-        ?? map.getStyle().layers.find(layer => layer.type !== 'background')?.id
-      map.addSource(reliefId, source)
-      try {
-        map.addLayer({ id: reliefId, type: 'raster', source: reliefId, paint: {
-          'raster-opacity': .92, 'raster-fade-duration': 180,
-        } }, before)
-      } catch (error) {
-        map.removeSource(reliefId)
-        throw error
+  function showRelief(show, terrainSource) {
+    const theme = currentTheme()
+    const palette = terrainPalette(theme)
+    const sourceObj = terrainSource?.reliefFor ? terrainSource.reliefFor(theme) : terrainSource
+    if (show) {
+      if (map.getLayer(reliefId) && reliefTheme !== theme) {
+        map.removeLayer(reliefId)
+        if (map.getSource(reliefId)) map.removeSource(reliefId)
       }
-    } else if (!show && map.getLayer(reliefId)) {
+      if (!map.getLayer(reliefId) && sourceObj) {
+        const before = map.getLayersOrder?.().find(id => map.getLayer(id)?.type !== 'background')
+          ?? map.getStyle().layers.find(layer => layer.type !== 'background')?.id
+        map.addSource(reliefId, sourceObj)
+        try {
+          map.addLayer({ id: reliefId, type: 'raster', source: reliefId, paint: {
+            'raster-opacity': palette.opacity, 'raster-fade-duration': 180,
+          } }, before)
+          reliefTheme = theme
+        } catch (error) {
+          if (map.getSource(reliefId)) map.removeSource(reliefId)
+          throw error
+        }
+      }
+    } else if (map.getLayer(reliefId)) {
       map.removeLayer(reliefId)
-      map.removeSource(reliefId)
+      if (map.getSource(reliefId)) map.removeSource(reliefId)
+      reliefTheme = null
     }
     relief = show
     legend.hidden = !show
@@ -251,16 +303,38 @@ async function init(map) {
     })
   }
 
-  function apply3DAtmosphere() {
+  function sync3DBuildingsTheme() {
+    if (!map.getLayer(buildingId)) return
+    const theme = currentTheme()
+    const color = map.getPaintProperty(flatBuildingId, 'fill-color') ?? '#edeee3'
     try {
-      prevLight = map.getLight?.()
-      map.setLight?.(LIGHT_3D)
-    } catch {}
-    try {
-      prevSky = map.getSky?.()
-      map.setSky?.(SKY_3D)
+      map.setPaintProperty(buildingId, 'fill-extrusion-color', extrusionColor(color))
+      map.setPaintProperty(buildingId, 'fill-extrusion-opacity', theme === 'simple' ? 0.86 : 0.94)
     } catch {}
   }
+
+  function apply3DAtmosphere(capturePrev = true) {
+    const atmo = ATMOSPHERE_3D[currentTheme()] ?? ATMOSPHERE_3D.standard
+    try {
+      if (capturePrev && prevLight === undefined) prevLight = map.getLight?.()
+      map.setLight?.(atmo.light)
+    } catch {}
+    try {
+      if (capturePrev && prevSky === undefined) prevSky = map.getSky?.()
+      map.setSky?.(atmo.sky)
+    } catch {}
+  }
+
+  function syncTheme() {
+    if (relief && loadedTerrain) showRelief(true, loadedTerrain)
+    else label()
+    if (active) {
+      apply3DAtmosphere(false)
+      sync3DBuildingsTheme()
+      map.triggerRepaint?.()
+    }
+  }
+  window.addEventListener('atlas:theme', syncTheme)
 
   function restore2DAtmosphere() {
     try {
@@ -408,6 +482,15 @@ async function init(map) {
     }
   }
 
+  function releaseAssets() {
+    if (active || button.disabled || terrainButton.disabled || window.atlasPrefs?.mode === 'quality') return
+    assetPromise = loadedAssets = highDetailRoads3D = null
+    if (!relief && window.atlasPrefs?.mode === 'smooth' && terrainPromise) {
+      terrainPromise = loadedTerrain = null
+      window.skylensRegisterProtocol?.('skylens-dem',undefined)
+    }
+  }
+  window.addEventListener('atlas:performance',releaseAssets)
   function disable() {
     roadMountSeq++
     if (map.getLayer(road3DId)) map.removeLayer(road3DId)
@@ -439,7 +522,15 @@ async function init(map) {
     else if (st === 'off') void mount3DRoads(false)
   })
 
+  window.skylensTerrain = {
+    hasTerrain,
+    isLoaded: () => Boolean(loadedTerrain),
+    sample: (lon, lat) => loadedTerrain?.sampleLonLat?.(lon, lat) ?? NaN,
+    load: loadTerrain,
+  }
+
   window.skylens3DRoads = {
+    terrainForExport: loadTerrain,
     isActive: () => active && Boolean(activeRoads3D),
     createLayer: opts => (activeRoads3D ? create3DRoadLayer(activeRoads3D, opts) : null),
     // MapLibre custom layers throw on serialize(); temporarily detach around getStyle() for PNG exports.
@@ -469,12 +560,12 @@ async function init(map) {
     status.hidden = true
     try {
       const terrain = next ? await loadTerrain() : null
-      showRelief(next, terrain?.relief)
+      showRelief(next, terrain)
       preference = next
     } catch (error) {
       status.textContent = error.message
       status.hidden = false
-    } finally { terrainButton.disabled = button.disabled = false }
+    } finally { terrainButton.disabled = button.disabled = false; releaseAssets() }
   })
 
   button.addEventListener('click', async () => {
@@ -503,11 +594,11 @@ async function init(map) {
       map.dragRotate?.enable()
       map.touchPitch?.enable()
       apply3DAtmosphere()
-      if (terrain) {
+      if (terrain && (window.atlasPrefs?.mode !== 'smooth' || !buildings || relief)) {
         map.addSource(terrainId, terrain.dem)
         map.setTerrain({ source: terrainId, exaggeration: 1 })
         hideFlat3DTunnels()
-        if (preference !== false) showRelief(true, terrain.relief)
+        if (preference !== false) showRelief(true, terrain)
       }
       const labels = map.getLayersOrder?.().find(id => map.getLayer(id)?.type === 'symbol')
         ?? map.getStyle().layers.find(layer => layer.type === 'symbol')?.id
@@ -526,7 +617,7 @@ async function init(map) {
             'fill-extrusion-base': 0,
             'fill-extrusion-color': extrusionColor(color),
             'fill-extrusion-vertical-gradient': true,
-            'fill-extrusion-opacity': 0.94,
+            'fill-extrusion-opacity': currentTheme() === 'simple' ? 0.86 : 0.94,
           },
         }, labels)
       }
@@ -544,7 +635,7 @@ async function init(map) {
       if (camera) map.jumpTo(camera)
       status.hidden = false
       status.textContent = error.message
-    } finally { button.disabled = terrainButton.disabled = false }
+    } finally { button.disabled = terrainButton.disabled = false; releaseAssets() }
   })
 }
 

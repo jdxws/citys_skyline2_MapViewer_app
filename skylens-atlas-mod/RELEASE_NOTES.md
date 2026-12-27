@@ -1,5 +1,62 @@
 # SKYLENS Atlas Release Notes
 
+## 0.3.0
+
+- Fixed short-distance grade readings, recovered missing library metadata and added the district color scale to exported maps. The web demo now waits for both local storage and viewer readiness.
+- **Redesigned Terrain & Basemaps**: Per-city adaptive elevation scaling & dynamic contour intervals, Swiss multidirectional hillshade, and tailored palettes for Standard, Simple (minimalist gypsum relief), and Dark (midnight slate-teal) basemaps.
+- **Complete Dark Mode & 3D Theme Sync**: Full dark UI skin across sidebar, search, dock, legends, tools, statistics, SVG charts, export dialog, and print plates; live 3D sky, light, buildings, and elevated road theme synchronization without leaving 3D.
+- **District Choropleth Thematic Maps**: Color districts directly on the map by population density, residents, GDP, GDP per capita, jobs, mean age, or tax revenue, with full PNG export support.
+- **Ruler Elevation Profile**: Live SVG elevation silhouette, min/max elevation, cumulative ascent/descent, and max grade (%) readout inside the distance measurement tool.
+- **City Identity & Library Upgrade**: Exports `cityName` and a short `cityId` derived from the game’s playthrough when available for automatic snapshot naming and same-city history comparison; Desktop library adds road-network preview thumbnails, pinning, Full/Lite edition grouping, capability badges, and bilingual zh/en UI.
+- **Built-in Showcase Demo City & Polish**: SKYLENS Atlas Web includes a 1-click procedural Harborview showcase city (33 KiB) + bilingual zh/en UI; filtered giant airport/quarry open-lot slabs in 3D extrusions; full zh/en/ko Export dialog & print plate localization; fixed mobile legend & medium-width drawer overlaps and trend chart day-axis precision; added a dismissible main-menu update notice linking to the latest v0.3.0 offline apps.
+
+## 0.3.0-beta.1 (local preview)
+
+- Read the official city population and count valid residents at their home building. Average ages and district ratios follow the mapped population.
+- Identify older snapshots and keep the Bureau of Statistics data separate. Existing maps remain readable. Export again to refresh mapped counts.
+
+## 0.3.0-beta (local preview)
+
+- Use the same Atlas identity across the game, Desktop, Mobile and Web.
+- Check the loaded snapshot and its available data under Tools. The viewer keeps support for legacy and lightweight snapshots.
+- Improved small-screen controls, keyboard navigation and library search. This update adds no snapshot layers or new export steps.
+
+## 0.3.0-dev.6 (local preview)
+
+- Open City data → Charts to see observed treasury history, completed-year GDP, population structure and district shares. Select snapshots of the same city for additional time series. Each trend needs at least two dated observations. Save the chart as PNG.
+- Pick a rectangular area, choose a canvas ratio or A4, set a transparent or solid map background and add a title, north arrow, scale, legend and local export time.
+- Rail diagrams follow exported stop order when present, including a line that returns to a loop junction. Dense labels can move to a second row of positions with short leader lines.
+- Existing snapshots work without new layers or extra files.
+
+## 0.3.0-dev.5 (local preview)
+
+- Open City data for an overview, directional traffic ranking, district comparison, snapshot comparison and the full tables. Select a congested segment to locate it on the map.
+- Compare two snapshots from the local library. In the in-game browser, choose snapshots opened in the current game session. Pick the same city manually. Missing indicators remain blank.
+- Keep full and lightweight editions together. No new statistical layers are needed.
+
+## 0.3.0-dev.4 (local preview)
+
+- Add highway preference, fewer turns, alternative paths and segment colors. Transfer times include a one-minute allowance.
+- Passenger routes carry ordered stop references. Legacy or incomplete records use inferred bidirectional service. Geometry and estimated travel times remain approximate.
+
+## 0.3.0-dev.3 (local preview)
+
+- Switch among standard, simple and dark basemaps, manage layers, measure distances and save named places with notes on this device. Map positions are restored per snapshot.
+
+## 0.3.0-dev.2 (local preview)
+
+- Choose Smooth, Balanced or Quality under Tools. Smooth defers buildings and transit data on the overview and avoids loading elevation for building-only 3D. Use Terrain for ground relief.
+- On phones, drag the tool drawer to resize or dismiss it. No changes to city files.
+
+## 0.3.0-dev.1 (local preview)
+
+- Pair full and lightweight editions of a snapshot in the web library. Each retains its own name, camera and data. Imported viewer files are checked before saving.
+
+- Enable **Also create ZIP** in the game options to prepare a portable file next to the complete snapshot directory. Compression runs in the background. Both ZIP options default to off.
+- **Use lightweight ZIP** keeps the water mask, buildings and heights, routing, traffic, transit, statistics and zoning totals. It omits the two raw rasters, detailed road polygons and individual zone polygons. Open these files in a 0.3.0 viewer. The originals stay in the snapshot folder.
+- SKYLENS Atlas Web stores maps on this device, supports offline use after setup, and opens earlier complete snapshot ZIPs without re-exporting them.
+- Metro exports gain light and dark palettes, a custom title, fitted or square canvases, marked terminals and transfers, and a compact line key in PNG and SVG. The optional schematic backdrop reuses the water mask and, when available, elevation data.
+
 ## 0.2.2
 
 - Follow snapshot progress in game. The initial city capture still runs on the game thread. The exporter writes zoning geometry in the background, records bounds and counts while streaming GeoJSON, and hashes files as it copies them.

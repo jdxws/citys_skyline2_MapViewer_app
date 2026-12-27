@@ -3,14 +3,10 @@ package io.github.skylens.mobile;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -31,6 +27,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -71,10 +68,10 @@ public class MainActivity extends Activity {
     private static final int LINE_IMPORT = 0xFF2C565E;
     private static final int TEXT = 0xFFEAF2F7;
     private static final int MUTED = 0xFF8AA0B4;
-    private static final int SUBTLE = 0xFF6B8298;
+    private static final int SUBTLE = 0xFF90A7BD;
     private static final int ACCENT = 0xFF42BFA6;
     private static final int ACCENT_BRIGHT = 0xFF7EE0C6;
-    private static final int ACCENT_STRONG = 0xFF26937E;
+    private static final int ACCENT_STRONG = 0xFF166E60;
     private static final int ACCENT_CHIP_BG = 0x2442BFA6;
     private static final int DANGER_BG = 0x1AE5646B;
     private static final int DANGER_LINE = 0x55E5646B;
@@ -89,6 +86,12 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private LinearLayout listView;
+    private LinearLayout filters;
+    private EditText query;
+    private Button sort;
+    private int sortMode;
+    private List<MapEntry> entries = new ArrayList<>();
+    private static final String[] SORT_NAMES = {"最近导入", "按名称", "从大到小"};
     private TextView emptyView;
     private TextView countView;
     private View overlay;
@@ -124,6 +127,8 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         setContentView(buildUi());
         refresh();
     }
@@ -165,16 +170,9 @@ public class MainActivity extends Activity {
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        FrameLayout logoBadge = new FrameLayout(this);
-        GradientDrawable logoBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR, new int[]{0xFF173D4C, 0xFF0E2432});
-        logoBg.setCornerRadius(dp(13));
-        logoBg.setStroke(dp(1), 0xFF2B4D61);
-        logoBadge.setBackground(logoBg);
-        logoBadge.setElevation(dp(3));
-        LogoView logoView = new LogoView(this);
-        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER);
-        logoBadge.addView(logoView, logoParams);
+        ImageView logoBadge = new ImageView(this);
+        logoBadge.setImageResource(R.mipmap.ic_launcher);
+        logoBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(dp(46), dp(46));
         badgeParams.rightMargin = dp(12);
         brandRow.addView(logoBadge, badgeParams);
@@ -182,9 +180,9 @@ public class MainActivity extends Activity {
         LinearLayout brandCopy = new LinearLayout(this);
         brandCopy.setOrientation(LinearLayout.VERTICAL);
         LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brandTitle = text("SKYLENS", 22, TEXT, true);
+        titleRow.setOrientation(LinearLayout.VERTICAL);
+        titleRow.setGravity(Gravity.START);
+        TextView brandTitle = text("SKYLENS Atlas Mobile", 18, TEXT, true);
         brandTitle.setLetterSpacing(0.02f);
         titleRow.addView(brandTitle);
 
@@ -193,7 +191,7 @@ public class MainActivity extends Activity {
         versionChip.setBackground(rounded(ACCENT_CHIP_BG, dp(99), 0x5542BFA6));
         LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipParams.leftMargin = dp(8);
+        chipParams.topMargin = dp(4);
         titleRow.addView(versionChip, chipParams);
         brandCopy.addView(titleRow);
 
@@ -208,7 +206,7 @@ public class MainActivity extends Activity {
         importCard.setPadding(dp(16), dp(14), dp(16), dp(15));
         TextView importTitle = text("导入城市快照", 15.5f, TEXT, true);
         importCard.addView(importTitle);
-        TextView hint = text("推荐直接选择电脑整理好的快照 ZIP，也支持包含快照或 dist/data 的文件夹。", 12.5f, MUTED, false);
+        TextView hint = text("选择游戏导出的完整或轻量 ZIP，也可以选择包含快照的文件夹。", 12.5f, MUTED, false);
         hint.setLineSpacing(dp(2), 1f);
         hint.setPadding(0, dp(4), 0, dp(12));
         importCard.addView(hint);
@@ -232,7 +230,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(text("我的地图", 16, TEXT, true));
+        head.addView(text("我的地图库", 16, TEXT, true));
         countView = text("", 11.5f, MUTED, true);
         countView.setPadding(dp(9), dp(2), dp(9), dp(2));
         countView.setBackground(rounded(PANEL, dp(99), LINE));
@@ -245,6 +243,37 @@ public class MainActivity extends Activity {
         headParams.topMargin = dp(22);
         headParams.bottomMargin = dp(10);
         content.addView(head, headParams);
+
+        filters = new LinearLayout(this);
+        filters.setGravity(Gravity.CENTER_VERTICAL);
+        filters.setPadding(0, 0, 0, dp(12));
+        query = new EditText(this);
+        query.setSingleLine(true);
+        query.setHint("搜索名称或快照编号");
+        query.setContentDescription("搜索地图名称或快照编号");
+        query.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        query.setTextColor(TEXT);
+        query.setHintTextColor(SUBTLE);
+        query.setBackground(rounded(PANEL_INSET, dp(11), LINE));
+        query.setMinHeight(dp(48));
+        query.setPadding(dp(12), dp(6), dp(8), dp(6));
+        query.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) { renderEntries(); }
+        });
+        filters.addView(query, weighted(1f, 0, 0, dp(8), 0));
+        sort = actionButton(SORT_NAMES[sortMode] + " ▾", ButtonStyle.SECONDARY);
+        sort.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("地图排序")
+                .setSingleChoiceItems(SORT_NAMES, sortMode, (dialog, which) -> {
+                    sortMode = which;
+                    sort.setText(SORT_NAMES[which] + " ▾");
+                    renderEntries();
+                    dialog.dismiss();
+                }).show());
+        filters.addView(sort);
+        content.addView(filters);
 
         listView = new LinearLayout(this);
         listView.setOrientation(LinearLayout.VERTICAL);
@@ -304,7 +333,7 @@ public class MainActivity extends Activity {
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF0A121B));
         panel.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)));
 
-        TextView note = text("大型城市快照有数百 MB，请保持屏幕常亮，不要切换到其他应用。", 12, SUBTLE, false);
+        TextView note = text("正在将地图保存到本机。大城市需要更长时间，请保持应用在前台。", 12, SUBTLE, false);
         note.setLineSpacing(dp(2), 1f);
         note.setPadding(0, dp(10), 0, dp(14));
         panel.addView(note);
@@ -323,7 +352,26 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        List<MapEntry> maps = library.list();
+        entries = library.list();
+        if (entries.isEmpty() && query.length() > 0) query.setText("");
+        else renderEntries();
+    }
+
+    // Filtering never reopens archives or scans the filesystem.
+    private void renderEntries() {
+        String key = query.getText().toString().trim().toLowerCase(Locale.ROOT);
+        List<MapEntry> maps = new ArrayList<>();
+        for (MapEntry item : entries) {
+            if (item.name.toLowerCase(Locale.ROOT).contains(key)
+                    || item.id.toLowerCase(Locale.ROOT).contains(key)) maps.add(item);
+        }
+        if (sortMode == 1) {
+            java.text.Collator names = java.text.Collator.getInstance(Locale.CHINA);
+            maps.sort((a, b) -> names.compare(a.name, b.name));
+        } else if (sortMode == 2) {
+            maps.sort((a, b) -> Long.compare(b.bytes, a.bytes));
+        }
+        filters.setVisibility(entries.isEmpty() ? View.GONE : View.VISIBLE);
         listView.removeAllViews();
         NumberFormat numbers = NumberFormat.getIntegerInstance(Locale.CHINA);
         DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
@@ -333,10 +381,15 @@ public class MainActivity extends Activity {
             params.bottomMargin = dp(12);
             listView.addView(mapCard(entry, numbers, dates), params);
         }
-        boolean empty = maps.isEmpty();
+        boolean empty = entries.isEmpty();
+        if (!empty && maps.isEmpty()) {
+            Button reset = actionButton("没有匹配的地图 · 清空搜索", ButtonStyle.SECONDARY);
+            reset.setOnClickListener(v -> query.setText(""));
+            listView.addView(reset);
+        }
         emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
         countView.setVisibility(empty ? View.GONE : View.VISIBLE);
-        countView.setText(empty ? "" : maps.size() + " 张");
+        countView.setText(empty ? "" : (key.isEmpty() ? "" : maps.size() + " / ") + entries.size() + " 张");
     }
 
     private View mapCard(final MapEntry entry, NumberFormat numbers, DateFormat dates) {
@@ -357,7 +410,7 @@ public class MainActivity extends Activity {
         title.setEllipsize(TextUtils.TruncateAt.END);
         titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView sizeChip = text(Importer.formatBytes(entry.bytes), 11.5f, 0xFFA8C0D4, true);
+        TextView sizeChip = text((entry.lite ? "轻量 · " : "完整 · ") + Importer.formatBytes(entry.bytes), 11.5f, 0xFFA8C0D4, true);
         sizeChip.setPadding(dp(8), dp(3), dp(8), dp(3));
         sizeChip.setBackground(rounded(PANEL_INSET, dp(8), LINE));
         LinearLayout.LayoutParams sizeParams = new LinearLayout.LayoutParams(
@@ -434,7 +487,7 @@ public class MainActivity extends Activity {
     private String appVersionTag() {
         try {
             String ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            if (ver != null && !ver.isEmpty()) return "v" + ver + " · 离线";
+            if (ver != null && !ver.isEmpty()) return "v" + ver.replace("-beta", " Beta");
         } catch (Exception ignored) {
             // 回退默认标签
         }
@@ -596,6 +649,7 @@ public class MainActivity extends Activity {
         busy = false;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         overlay.setVisibility(View.GONE);
+        if (!cancelled && error == null && imported != null && query.length() > 0) query.setText("");
         refresh();
         if (cancelled) {
             Toast.makeText(this, "已取消导入", Toast.LENGTH_SHORT).show();
@@ -697,7 +751,9 @@ public class MainActivity extends Activity {
         button.setAllCaps(false);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         button.setMinHeight(0);
-        button.setMinimumHeight(dp(44));
+        button.setMinimumHeight(dp(48));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
         button.setPadding(dp(10), dp(6), dp(10), dp(6));
         button.setStateListAnimator(null);
         if (style == ButtonStyle.PRIMARY) {
@@ -721,63 +777,5 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
         params.setMargins(left, top, right, bottom);
         return params;
-    }
-
-    /** 矢量绘制三层等轴测 SKYLENS 标志，无需额外位图资源。 */
-    private static final class LogoView extends View {
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint midPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint lowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path topDiamond = new Path();
-        private final Path midChevron = new Path();
-        private final Path lowChevron = new Path();
-
-        LogoView(Context context) {
-            super(context);
-            fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(0xFF7EE0C6);
-
-            midPaint.setStyle(Paint.Style.STROKE);
-            midPaint.setColor(0xFF3FB8A0);
-            midPaint.setStrokeCap(Paint.Cap.ROUND);
-            midPaint.setStrokeJoin(Paint.Join.ROUND);
-
-            lowPaint.setStyle(Paint.Style.STROKE);
-            lowPaint.setColor(0xFF2A8A7A);
-            lowPaint.setStrokeCap(Paint.Cap.ROUND);
-            lowPaint.setStrokeJoin(Paint.Join.ROUND);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float w = getWidth();
-            float h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float sx = w / 32f;
-            float sy = h / 32f;
-            float stroke = 2.4f * Math.min(sx, sy);
-            midPaint.setStrokeWidth(stroke);
-            lowPaint.setStrokeWidth(stroke);
-
-            topDiamond.reset();
-            topDiamond.moveTo(16f * sx, 4f * sy);
-            topDiamond.lineTo(28f * sx, 10.5f * sy);
-            topDiamond.lineTo(16f * sx, 17f * sy);
-            topDiamond.lineTo(4f * sx, 10.5f * sy);
-            topDiamond.close();
-            canvas.drawPath(topDiamond, fillPaint);
-
-            midChevron.reset();
-            midChevron.moveTo(4f * sx, 15.5f * sy);
-            midChevron.lineTo(16f * sx, 22f * sy);
-            midChevron.lineTo(28f * sx, 15.5f * sy);
-            canvas.drawPath(midChevron, midPaint);
-
-            lowChevron.reset();
-            lowChevron.moveTo(4f * sx, 20.5f * sy);
-            lowChevron.lineTo(16f * sx, 27f * sy);
-            lowChevron.lineTo(28f * sx, 20.5f * sy);
-            canvas.drawPath(lowChevron, lowPaint);
-        }
     }
 }

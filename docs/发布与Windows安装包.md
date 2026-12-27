@@ -4,12 +4,12 @@
 
 可以制作标准 Windows 安装包。桌面端是 Electron 工程，`skylens-desktop-source/package.json` 已配置 electron-builder 的 NSIS 目标，无需重写应用。
 
-当前目录已生成 Windows Setup.exe、Portable.exe，另有 Windows ZIP、解压版和 Android APK。安装包生成不代表已完成安装、运行与卸载验收，发布前仍需执行下述检查。
+Beta 的安装版和便携版已完成构建及文件校验，仍需在独立的 Windows 测试环境核验安装、覆盖升级和卸载。参见[测试报告](v0.3.0-beta-测试报告.md)。
 
 ## 发布说明中应列出的导航问题
 
-- **交叉口转向限制识别不完整**：目前不能准确判断道路交汇处是否允许转向，可能规划出跨越实线等不符合游戏道路规则的路线。
-- **公共交通行驶方向尚未区分**：目前不能区分线路沿道路运行的正向与逆向，可能影响乘车方向、站点衔接及换乘方案的准确性。
+- **交叉口转向**依据快照中记录的限制判断。未导出或未覆盖的路口仍可能出现不合规转向。
+- **公共交通方向**优先采用已导出的站序。缺少站序时会按双向估算，实际方向和换乘需在游戏内复核。
 
 导航结果仅供参考，请结合游戏中的道路标线、转向规则和实际线路方向核对。发布说明同时保留[上游 SKYLENS MAPS](https://github.com/ganjanggejang/skylens-maps) 来源，并引导读者参考上游 README 中的地图导出与纯网页版使用方法。
 
@@ -26,12 +26,12 @@ npm run dist
 
 只有测试通过后再执行打包。首次运行需要联网下载 npm 依赖、Electron 和 NSIS 打包工具。若提示依赖要求更高的 Node.js 版本，应按实际报错升级构建环境。
 
-当前版本 `0.1.0` 对应的预期输出：
+用 `0.3.0-beta.1` 源码构建时，默认生成以下文件。
 
 ```text
 skylens-desktop-source/release/
-  SKYLENS Desktop-0.1.0-Setup.exe
-  SKYLENS Desktop-0.1.0-Portable.exe
+  SKYLENS Atlas Desktop-0.3.0-beta.1-Setup.exe
+  SKYLENS Atlas Desktop-0.3.0-beta.1-Portable.exe
 ```
 
 只需要安装向导版时可运行：
@@ -82,7 +82,7 @@ npx electron-builder --win nsis --x64
 建议上传步骤：
 
 1. 创建 GitHub 仓库，上传源码、文档、许可证；保留两个源码目录原有的许可和第三方声明。
-2. 创建版本发布，例如标签 `v0.1.0`，说明支持平台、导入格式和已知限制。
+2. 创建版本发布，填写对应的版本标签，说明支持平台、导入格式和已知限制。
 3. 将实际构建的安装包、已有 Windows ZIP、Android APK 作为附件上传。没有构建和验收的文件不要写成已提供。
 4. 录制并发布视频后，在根 README 的“界面预览”附近替换视频链接，并添加实际截图。
 

@@ -1,18 +1,18 @@
-# SKYLENS Desktop
+# SKYLENS Atlas Desktop
 
-离线桌面查看器：导入 SKYLENS MAPS（《城市：天际线 2》模组）导出的城市快照，在游戏之外查看地图。
+导入《城市：天际线 2》的 SKYLENS Atlas 或 SKYLENS MAPS 快照，在游戏之外查看地图。
 应用内置与游戏里相同的地图网页，不需要开游戏、不需要命令行。
 
 ## 使用
-1. 解压 `SKYLENS Desktop-*-win-x64.zip`，双击 `SKYLENS Desktop.exe`。
+1. 运行 `Setup.exe` 安装，或直接运行文件名以 `Portable.exe` 结尾的便携版。
 2. 把以下任意一种拖进窗口（或点“选择文件夹… / 选择 ZIP…”）：
    - 快照 `.zip` 压缩包
    - `exported_files` 文件夹（原始导出，应用会自动整理）
    - 已构建的 `dist` 文件夹
    - 游戏 `ModsData/CityMap/snapshots/<id>` 文件夹
-3. 在“我的地图”里点“打开”。可重命名、删除；导入的是副本，不会改动原文件。
+3. 在「我的地图库」点击「打开地图」。按 Ctrl+F 搜索名称或快照编号，可以按导入时间、名称或大小排序。重命名和删除仅影响导入的副本。
 
-地图库位置：`%APPDATA%\skylens-desktop\library`（窗口底部也会显示）。
+默认地图库沿用 `%APPDATA%\SKYLENS Desktop\library`。选择过其他存储位置时，窗口底部会显示实际路径。打开地图后，可在「工具 → 快照」核对数据。
 
 导入会保留 `Network_Boundary.json`，供按需开启的高精度道路图层使用；`Zoning_Boundary.json` 供统计面板按需计算用地面积。
 
@@ -22,6 +22,7 @@ npm install
 npm start            # 直接运行
 npm test             # 单元测试
 npm run dist:zip     # 免安装 zip（release/）
+npm run build:icons  # 更新 assets/icon.png 后重新生成 Windows 多尺寸图标
 npm run dist         # 安装程序 + 便携版 exe（建议在 Windows 上执行）
 ```
 更新内置网页：`node scripts/build-web.mjs <skylens-maps 源码目录>`（执行其 `npm run build:app` 并复制到 `app/`）。

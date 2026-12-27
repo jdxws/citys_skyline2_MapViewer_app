@@ -14,6 +14,11 @@ namespace SkylensAtlas.Export.Native
         internal readonly Dictionary<string, LayerSummary> Layers = new(StringComparer.Ordinal);
         internal Action<CancellationToken> WriteZoning;
         internal object ZoningSummary;
+        internal string CityName;
+        internal Guid Playthrough;
+        internal int BuildingResidents;
+        internal int DistrictResidents;
+        internal double DistrictAgeDays;
         internal volatile int Progress;
     }
 

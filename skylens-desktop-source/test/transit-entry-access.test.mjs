@@ -280,9 +280,15 @@ async function testRealCity(workerSource) {
   assert.equal(anderiResult.type, 'transit-result')
   assert.ok(anderiResult.outcome.journey, JSON.stringify(anderiResult.outcome))
   assert.equal(anderiResult.outcome.journey.strategy, 'shortest-time')
-  assert.ok(anderiResult.outcome.journey.legs.some(leg =>
-    [leg.stationName, leg.fromStop, leg.toStop].some(value => String(value ?? '').includes('安德里')),
-  ))
+  // Newer saves have a faster bus. Test the fallback station entrance on the
+  // low-walking alternative, independently from the time-optimal choice.
+  const alternatives=anderiResult.outcome.journeys
+  const byFoot=alternatives.find(j=>j.strategy==='least-walking')
+  assert.ok(byFoot)
+  assert.ok(anderiResult.outcome.journey.seconds<=byFoot.seconds+.01)
+  assert.ok(byFoot.walkingDistance<=anderiResult.outcome.journey.walkingDistance+.01)
+  assert.ok(byFoot.legs.some(leg=>leg.kind==='station'&&leg.stationName==='安德里'))
+  assert.ok(byFoot.legs.some(leg=>leg.kind==='ride'&&leg.fromStop==='安德里'&&leg.toStop==='寰彩'))
   console.log('安德里 station-building entrance route passed')
 
   // ECS iteration order changes between exports. Locate the station, not a former array position.
